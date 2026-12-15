@@ -187,3 +187,13 @@ Start with Phase 0.
 `````
 
 **Done:** Read the 9 doc pages and checked them against the installed package types. Wrote `docs/API_NOTES.md` (doc/brief differences marked ⚠️) and `docs/PLAN.md`. Scaffolded from the C3 template with a Vite + React + Worker setup, the `exports`-form SQLite DO, `AUDIT_WORKFLOW` and `AI` bindings, and the `MODEL_ID` var. Ran `wrangler types`, then verified typecheck, build and `wrangler deploy --dry-run`.
+
+---
+
+## 2. Phase 1: Codex engine
+
+```text
+start Phase 1 in the newly created branch "feat/assignment"
+```
+
+**Done:** Built the pure-TS codex engine: 10 built-in rules (one file each), score, exception waivers, declarative custom rules, a typed rate-limit-aware GitHub client and a commit-pinned snapshot builder. Added 165 Vitest unit tests (pass/fail per rule, SHA-pinning and multi-stage Dockerfile edge cases, mocked GitHub errors). Mutation-checked the tests and ran a live smoke audit of a public repo.

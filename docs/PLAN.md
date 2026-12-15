@@ -47,6 +47,20 @@ Custom rules (story 7) are declarative: `{ id, severity, description, kind: "fil
 
 Exceptions: rows of `(repo, ruleId, reason, expiresAt, status, createdAt)`. The engine receives the active (unexpired, approved) exceptions and marks matching failed findings `waived`. A waived finding doesn't reduce the score but still shows in the report. `requestException` is the only tool with `needsApproval: true`. It runs only after the human clicks Approve.
 
+## Phase 1 engine decisions
+
+- **Additions to the `Rule` interface:** each rule now has a `rationale` (one sentence on why it matters). This is story 2's "why this matters". It's written deterministically in code, and the LLM paraphrases it instead of making up reasons. `RepoSnapshot` gains optional `commitSha` and `truncated`.
+- **One commit per snapshot:** metadata → `commits/<branch>` (head SHA) → `git/trees/<sha>?recursive=1` → files at that same SHA. That's always **3 REST API calls** per audit, however big the repo. File contents come from `raw.githubusercontent.com`, which doesn't count against the 60/hour unauthenticated API quota.
+- **Bounded fetching:** ≤ 40 files per audit (union of `requiredFiles`), ≤ 100 KB each, 6 at a time. Evidence is capped at 20 items of ≤ 300 chars, which keeps LLM payloads small later.
+- **Not-applicable means pass:** `pinned-actions` (no workflows), `lockfile-present` (no root package.json) and `dockerfile-nonroot` (no Dockerfile) pass with a "not applicable" message. The missing CI is already penalized by `ci-present`.
+- **Can't verify means fail:** if a workflow or Dockerfile couldn't be read, the rule fails instead of passing silently.
+- **Pinning semantics:** `./local` actions are allowed. `docker://` must be pinned by `@sha256:` digest. Actions and reusable workflows need a lowercase 40-hex SHA. Short SHAs, tags and branches fail.
+- **Dockerfile semantics:** only the final stage's last `USER` counts. `root`/`0` (with or without a group) fails. Distroless `:nonroot` images without `USER` pass.
+- **A crashing rule** becomes a failed finding ("could not be evaluated") instead of aborting the audit.
+- **Exceptions:** expired or unparseable ones are ignored. If a rule has several, the longest-lived wins. They're only attached to *failed* findings.
+- **Typed GitHub errors:** `GitHubError.kind` is one of invalid-repo, not-found, empty-repo, rate-limited, unauthorized, upstream, request-failed or network. `retryable` is true only for upstream (5xx) and network errors. Phase 3 maps the other kinds to `NonRetryableError`. `hint` holds the user-facing message, including the `GITHUB_TOKEN` tip.
+- **Known limitation:** Dependabot *security updates* can be turned on in org/repo settings without a `dependabot.yml`. The rule only sees files, so those repos fail and need an exception.
+
 ## Context-window strategy (Llama 3.3, 24k tokens)
 
 - Raw files never go to the LLM. Triage input is `Finding[]` JSON plus at most 2 KB of excerpts per finding, truncated in code.
