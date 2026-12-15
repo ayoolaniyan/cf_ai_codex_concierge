@@ -1,0 +1,76 @@
+/**
+ * Types shared by the Worker (agent) and the React client.
+ * Type-only imports from src/codex keep the client bundle free of engine code.
+ */
+import type { AuditSummary, CustomRule, Finding } from "../codex/types";
+
+export type { AuditSummary, CustomRule, Finding };
+
+export type AuditStatus = "idle" | "running" | "complete" | "error";
+
+export interface AuditStepState {
+	id: string;
+	label: string;
+	status: "pending" | "running" | "complete" | "error" | "skipped";
+	detail?: string;
+}
+
+export interface LastAudit {
+	status: AuditStatus;
+	repo?: string;
+	auditId?: string;
+	score?: number;
+	message?: string;
+	startedAt?: string;
+	finishedAt?: string;
+	steps: AuditStepState[];
+}
+
+/** State synced to every connected client via setState(). Server-authoritative. */
+export interface CodexState {
+	customRules: CustomRule[];
+	activeRepo: string | null;
+	lastAudit: LastAudit;
+}
+
+export const INITIAL_STATE: CodexState = {
+	customRules: [],
+	activeRepo: null,
+	lastAudit: { status: "idle", steps: [] },
+};
+
+export type TriageStatus = "ok" | "unavailable" | "skipped";
+
+export interface TriageFix {
+	ruleId: string;
+	title: string;
+	why: string;
+}
+
+export interface Triage {
+	summary: string;
+	topFixes: TriageFix[];
+}
+
+export interface AuditReport {
+	id: string;
+	repo: string;
+	commitSha: string | null;
+	defaultBranch: string;
+	createdAt: string;
+	score: number;
+	summary: AuditSummary;
+	findings: Finding[];
+	truncated: boolean;
+	triageStatus: TriageStatus;
+	triage: Triage | null;
+}
+
+export interface CodexExceptionRecord {
+	id: string;
+	repo: string;
+	ruleId: string;
+	reason: string;
+	createdAt: string;
+	expiresAt: string;
+}

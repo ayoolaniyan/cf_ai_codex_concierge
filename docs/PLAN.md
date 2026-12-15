@@ -61,6 +61,14 @@ Exceptions: rows of `(repo, ruleId, reason, expiresAt, status, createdAt)`. The 
 - **Typed GitHub errors:** `GitHubError.kind` is one of invalid-repo, not-found, empty-repo, rate-limited, unauthorized, upstream, request-failed or network. `retryable` is true only for upstream (5xx) and network errors. Phase 3 maps the other kinds to `NonRetryableError`. `hint` holds the user-facing message, including the `GITHUB_TOKEN` tip.
 - **Known limitation:** Dependabot *security updates* can be turned on in org/repo settings without a `dependabot.yml`. The rule only sees files, so those repos fail and need an exception.
 
+## Phase 2 agent decisions
+
+- **Server-authoritative state:** `validateStateChange` rejects every client write (checked: a client write returns `cf_agent_state_error`). The UI only reads state.
+- **Repo key:** `owner/repo` lowercased. Every SQL row and `activeRepo` uses it.
+- **Exceptions:** only *approved* exceptions are stored, because a rejected tool call never executes. Pending and rejected requests stay visible in the chat history (the tool part's state).
+- **`ToolHost` interface:** tools depend on an interface, not on the Durable Object, so they're unit-tested with an in-memory fake (`test/agent/fake-host.ts`).
+- **Client bundle:** 828 kB (223 kB gzip), mostly `agents` and `ai` client code. To revisit in Phase 5 (code-split markdown, check for tree-shaking leaks).
+
 ## Context-window strategy (Llama 3.3, 24k tokens)
 
 - Raw files never go to the LLM. Triage input is `Finding[]` JSON plus at most 2 KB of excerpts per finding, truncated in code.

@@ -197,3 +197,13 @@ start Phase 1 in the newly created branch "feat/assignment"
 ```
 
 **Done:** Built the pure-TS codex engine: 10 built-in rules (one file each), score, exception waivers, declarative custom rules, a typed rate-limit-aware GitHub client and a commit-pinned snapshot builder. Added 165 Vitest unit tests (pass/fail per rule, SHA-pinning and multi-stage Dockerfile edge cases, mocked GitHub errors). Mutation-checked the tests and ran a live smoke audit of a public repo.
+
+---
+
+## 3. Phase 2: Agent + chat + LLM
+
+```text
+start Phase 2
+```
+
+**Done:** Added `CodexAgent` (AIChatAgent + SQLite `audits`/`findings`/`exceptions` + server-authoritative synced state), a guardrailed system prompt, and four tools (`startAudit` inline, `getLatestReport`, `requestException` with `needsApproval`, `addCustomRule`). Forced tool choice for audit intents, compact ≤ 2 KB/finding tool results, and a React chat UI with streaming markdown, Approve/Reject buttons and a status bar. 188 tests. Verified routing, WebSocket, state sync and client-write rejection on `npm run dev:local`; the LLM path needs `wrangler login`.

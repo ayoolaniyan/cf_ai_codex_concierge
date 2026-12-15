@@ -29,3 +29,6 @@ export function findRepoRef(text: string): RepoRef | null {
 }
 
 export const formatRepo = (r: RepoRef): string => `${r.owner}/${r.repo}`;
+
+/** Canonical storage key: GitHub owner/repo names are case-insensitive. */
+export const repoKey = (r: RepoRef): string => formatRepo(r).toLowerCase();

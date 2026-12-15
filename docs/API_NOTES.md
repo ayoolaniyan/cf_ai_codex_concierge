@@ -162,7 +162,7 @@ Source: https://developers.cloudflare.com/agents/agent-class/state/index.md
 
 - `initialState` (class field), `this.state`, `this.setState(next)` (persists in SQLite and broadcasts to every client).
 - `validateStateChange(next, source)` runs synchronously and throws to reject. We use it to stop clients from writing state; only the server writes state.
-- `onStateChanged(state, source)` runs after a change. ⚠️ The brief/README wording "onStateUpdate" only exists on the **client** (`useAgent({ onStateUpdate })`). The server hook is `onStateChanged`.
+- `onStateChanged(state, source)` runs after a change. (The installed types also have a server-side `onStateUpdate`, marked `@deprecated Renamed to onStateChanged`.) ⚠️ The brief/README wording "onStateUpdate" only exists on the **client** (`useAgent({ onStateUpdate })`). The server hook is `onStateChanged`.
 - SQL: ``this.sql`SELECT ... WHERE id = ${id}` `` is a tagged template, and interpolated values become bound parameters. It returns rows as an array. Source: the run-workflows page.
 
 ## 9. Workflows
@@ -227,6 +227,11 @@ generateText({ model, output: Output.object({ schema }) })   // structured triag
 - `createAI` replaces `workers-ai-provider` (per the docs). It needs `ai@^7` and `@ai-sdk/provider@^4.0.22`.
 - Llama 3.3 70B fp8-fast: **24,000-token context**, `max_tokens` defaults to **256** (so we set `maxOutputTokens` explicitly for triage), function calling is supported, and `response_format` supports `json_schema`. Price: $0.293 per million input tokens, $2.253 per million output tokens.
 - Workers AI `@cf/` streams can't resume after a dropped connection (only catalog/dynamic routes can).
+- **Reliability guards for Llama 3.3 tool calling (Phase 2):**
+  - `prepareStep: ({ stepNumber }) => stepNumber === 0 && forceAudit ? { toolChoice: { type: "tool", toolName: "startAudit" } } : undefined`. A fresh user turn that matches "audit github.com/o/r" (`src/agent/intent.ts`) always calls the tool, whatever the model would have chosen.
+  - Tool inputs are cleaned up (backticks/quotes stripped, `""` treated as missing, `days` coerced and clamped), because Llama often wraps ids or sends empty strings.
+  - `needsApproval` is a **function**, `(input) => valid(input)`. Invalid requests skip the human prompt and fail fast in `execute`.
+  - History: the last 24 UI messages go through `pruneMessages({ toolCalls: "before-last-6-messages", emptyMessages: "remove" })`. Tool results are compact JSON (≤ 2 KB of evidence per finding). `maxOutputTokens: 1500`, `temperature: 0.2`.
 - **Fallback plan:** if Llama 3.3's tool calling turns out unreliable in testing, change `MODEL_ID` in `wrangler.jsonc` (one line). Fallbacks used: _none yet. This section will be updated in Phase 2/3 if one is needed._
 
 ## 12. Testing
@@ -234,3 +239,9 @@ generateText({ model, output: Output.object({ schema }) })   // structured triag
 Source: https://developers.cloudflare.com/agents/getting-started/testing-your-agent/index.md (listed in llms.txt), plus the C3 template.
 
 - ⚠️ The brief says `@cloudflare/vitest-pool-workers`. The current package is **`@cloudflare/vitest-plugin`** (`cloudflareTest({ wrangler: { configPath } })` in `vitest.config.mts`, types `@cloudflare/vitest-plugin/types`, imports from `cloudflare:test`). Phase 1 runs the pure engine tests on plain Vitest (Node). Phase 5 adds the Workers pool project for agent and workflow integration tests.
+
+## 13. Local development
+
+- `vite dev` starts a remote proxy session for the `AI` binding. Without `wrangler login`, it **refuses to start** (`CLOUDFLARE_API_TOKEN` required in non-interactive shells).
+- `npm run dev:local` (`LOCAL_ONLY=1`) passes `cloudflare({ remoteBindings: false })`. The UI, routing, WebSocket, state sync and SQLite all work offline. Only LLM calls fail, and the user sees "The model call failed…".
+- Agent HTTP endpoint for debugging: `GET /agents/codex-agent/<session>/get-messages` (persisted messages as JSON).
