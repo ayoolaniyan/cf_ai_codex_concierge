@@ -1,0 +1,78 @@
+# Plan: Codex Concierge
+
+## Final architecture
+
+```
+Browser (React 19 + Vite, useAgent + useAgentChat)
+   │  WebSocket /agents/codex-agent/<session>
+   ▼
+Worker entry  src/server.ts   (routeAgentRequest, static assets via Vite plugin, SPA fallback)
+   ▼
+CodexAgent  src/agent/codex-agent.ts   (AIChatAgent<Env, CodexState> → SQLite Durable Object)
+   ├── state (synced): { customRules, activeRepo, lastAudit: { status, steps[], score } }
+   ├── SQL: audits, findings, exceptions                 src/agent/db.ts
+   ├── tools (6): startAudit, getLatestReport, diffWithPrevious,
+   │              requestException (needsApproval), addCustomRule, scheduleReaudit
+   ├── scheduler: runScheduledAudit (cron daily / 60 s delay for the demo)
+   └── runWorkflow("AUDIT_WORKFLOW") ──▶ AuditWorkflow  src/workflows/audit.ts
+          step.do fetch-repo-meta   GitHub REST, retries 3×, 30 s timeout
+          step.do fetch-tree        git/trees/<sha>?recursive=1
+          step.do fetch-files       only Rule.requiredFiles(paths), size-capped
+          step.do evaluate-rules    pure TS engine + active exceptions + custom rules
+          step.do llm-triage        Llama 3.3 → JSON {summary, topFixes[]}, fails soft
+          step.do persist           this.agent.saveAuditReport(...) RPC → reportComplete
+     onWorkflowProgress → setState(lastAudit.steps) → UI step list with ticks
+     onWorkflowComplete → saveMessages(summary) so the result shows up in chat history
+```
+
+Pure modules with no Cloudflare imports, unit-tested in Node:
+`src/codex/{types,engine,score}.ts`, `src/codex/rules/*.ts`, `src/github/{client,snapshot}.ts`.
+
+## Changes from the brief, and why
+
+| Brief | Change | Why |
+|---|---|---|
+| `migrations/new_sqlite_classes` *or* `exports` | `exports` | Accepted by the installed wrangler, used by the current quick start. The two forms are mutually exclusive. |
+| `npm create cloudflare` scaffold | C3 template files, dependencies installed by hand | C3 rejects underscores in the directory name and crashed in `npm install`. |
+| `@cloudflare/vite-plugin` (latest) | pinned to `^1.72` | v2 needs the new `cf` CLI and `cloudflare.config.ts`, which conflicts with the wrangler-based workflow in the brief. |
+| esbuild `keepNames` | rolldown `output.keepNames` | Vite 8 uses rolldown. |
+| `stepCountIs` | `isStepCount` | Name used in `ai@7`. |
+| `@cloudflare/vitest-pool-workers` | `@cloudflare/vitest-plugin` | Current package name. |
+| server `onStateUpdate` | `onStateChanged` (server), `onStateUpdate` (client) | Docs. |
+| Workflow does "persist" itself | Workflow calls a typed RPC `this.agent.saveAuditReport()` in a durable step, then `step.reportComplete` | SQL lives in the agent DO. Workflows run outside the DO. |
+| state field `codex: CustomRule[]` | `customRules: CustomRule[]` | Clearer: the built-in codex stays in code. |
+| Pi harness / Lifecycle | not used | `AIChatAgent` covers chat, persistence and tool approval. Pi is experimental. |
+
+Custom rules (story 7) are declarative: `{ id, severity, description, kind: "file-exists", anyOf: string[] }`. The engine turns each one into a `Rule` at evaluation time, so the LLM can only add data, never code.
+
+Exceptions: rows of `(repo, ruleId, reason, expiresAt, status, createdAt)`. The engine receives the active (unexpired, approved) exceptions and marks matching failed findings `waived`. A waived finding doesn't reduce the score but still shows in the report. `requestException` is the only tool with `needsApproval: true`. It runs only after the human clicks Approve.
+
+## Context-window strategy (Llama 3.3, 24k tokens)
+
+- Raw files never go to the LLM. Triage input is `Finding[]` JSON plus at most 2 KB of excerpts per finding, truncated in code.
+- Six tools, each with a one-sentence description and a flat zod schema.
+- Chat history is pruned before each call (`pruneMessages` from `ai`). Tool results return compact JSON summaries, not full reports.
+- `maxOutputTokens` is set explicitly, because the Workers AI default is 256.
+
+## Phase checklist
+
+0. Research, API notes, scaffold, `wrangler types` ✅
+1. Codex engine + GitHub client + snapshot builder + unit tests (Vitest/Node)
+2. CodexAgent + SQL + state + 3 tools + inline audit + minimal chat UI with approval
+3. AuditWorkflow with retries/timeouts, live progress, error handling
+4. diff, exception expiry, custom rules, scheduler, side panel
+5. Workers-pool integration tests, CI with SHA-pinned actions, repo hygiene files, deploy
+6. README
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Llama 3.3 tool calling is flaky (wrong arguments, a tool call printed as text) | Few, simple tools. Explicit system prompt. `MODEL_ID` var for a one-line swap. Also handle obvious intents in code: e.g. a `github.com/owner/repo` URL in the user message gets parsed deterministically and passed as a hint. |
+| GitHub unauthenticated rate limit (60/h) | Fetch only the files the rules need (≈10 requests per audit). Optional `GITHUB_TOKEN` secret. Clear 403/429 message with a hint. |
+| Large repos: the tree API truncates beyond ~100k entries | Mark the snapshot `truncated` and say so in the report. Rules only need well-known paths. |
+| Workflow callbacks need a name-addressed agent | Always reach the agent through `routeAgentRequest` / `getAgentByName`. |
+| `reportProgress` repeats on retry | UI progress is keyed by step id (idempotent). |
+| SDK churn (agents 0.36, ai 7, vite-plugin 1 vs 2) | Versions pinned in the lockfile. API_NOTES records every assumption with its source. |
+| `wrangler dev` needs remote Workers AI | Requires `wrangler login`. Documented in the README. |
+| Scheduled audit result has to show up in chat | `saveMessages` from the schedule callback / `onWorkflowComplete`. |

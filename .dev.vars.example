@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# Optional: raises the GitHub API rate limit from 60 to 5,000 requests/hour.
+# A fine-grained token with no extra permissions (public repo read) is enough.
+# Production: npx wrangler secret put GITHUB_TOKEN
+GITHUB_TOKEN=

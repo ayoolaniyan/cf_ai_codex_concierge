@@ -1,0 +1,35 @@
+{
+	"name": "cf_ai_codex_concierge",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"deploy": "vite build && wrangler deploy",
+		"typecheck": "tsc -b",
+		"test": "vitest run --passWithNoTests",
+		"cf-typegen": "wrangler types"
+	},
+	"dependencies": {
+		"@ai-sdk/provider": "^4.0.40",
+		"@ai-sdk/react": "^4.0.201",
+		"@cloudflare/ai-chat": "^0.12.7",
+		"agents": "^0.36.3",
+		"ai": "^7.1.5",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "^1.72.2",
+		"@cloudflare/vitest-plugin": "^1.11.3",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
+		"typescript": "^7.0.2",
+		"vite": "^8.4.4",
+		"vitest": "^5.1.2",
+		"wrangler": "^4.173.1"
+	}
+}
