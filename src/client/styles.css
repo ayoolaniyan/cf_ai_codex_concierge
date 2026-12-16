@@ -85,3 +85,18 @@ body { margin: 0; }
 .btn-approve { background: var(--ok); border-color: var(--ok); color: #fff; }
 .btn-reject { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn-ghost { background: transparent; }
+
+.audit-progress { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 10px 14px; font-size: 0.85rem; }
+.audit-progress-head { font-weight: 600; margin-bottom: 6px; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.step { display: flex; align-items: baseline; gap: 6px; color: var(--muted); }
+.step-icon { width: 1em; text-align: center; font-weight: 700; }
+.step-running { color: var(--text); }
+.step-running .step-icon { color: var(--busy); display: inline-block; animation: spin 1s linear infinite; }
+.step-complete .step-icon { color: var(--ok); }
+.step-error .step-icon { color: var(--bad); }
+.step-detail { font-size: 0.78rem; opacity: 0.85; }
+.step-detail::before { content: "· "; }
+.audit-error-msg { margin: 8px 0 0; color: var(--bad); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -123,3 +123,14 @@ describe("addCustomRule", () => {
 		expect(out.error).toContain("built-in");
 	});
 });
+
+describe("toPathList", () => {
+	it.each([
+		[["CHANGELOG.md"], ["CHANGELOG.md"]],
+		['["CHANGELOG.md", "CHANGES.md"]', ["CHANGELOG.md", "CHANGES.md"]],
+		["CHANGELOG.md, `docs/CHANGES.md`", ["CHANGELOG.md", "docs/CHANGES.md"]],
+	])("normalizes %j", async (input, expected) => {
+		const { toPathList } = await import("../../src/agent/tools");
+		expect(toPathList(input)).toEqual(expected);
+	});
+});

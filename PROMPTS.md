@@ -207,3 +207,13 @@ start Phase 2
 ```
 
 **Done:** Added `CodexAgent` (AIChatAgent + SQLite `audits`/`findings`/`exceptions` + server-authoritative synced state), a guardrailed system prompt, and four tools (`startAudit` inline, `getLatestReport`, `requestException` with `needsApproval`, `addCustomRule`). Forced tool choice for audit intents, compact ≤ 2 KB/finding tool results, and a React chat UI with streaming markdown, Approve/Reject buttons and a status bar. 188 tests. Verified routing, WebSocket, state sync and client-write rejection on `npm run dev:local`; the LLM path needs `wrangler login`.
+
+---
+
+## 4. Phase 3: Durable Workflow
+
+```text
+start phase 3
+```
+
+**Done:** Moved the audit into `AuditWorkflow` (6 durable steps with retries and timeouts, 1 MiB-aware budgets, LLM triage with a schema, guardrails and a deterministic fallback, persist via agent RPC). Live step progress goes through `onWorkflowProgress` → synced state → a UI step list. Clear errors for invalid repos, 404s, rate limits (`GITHUB_TOKEN` hint) and LLM failure (report saved, triage unavailable). Ran the full demo end to end against real GitHub and Llama 3.3, found and fixed Llama tool-call loops and JSON echoes (one tool round per turn, no tools on the answer step), and documented it in API_NOTES. 218 tests.

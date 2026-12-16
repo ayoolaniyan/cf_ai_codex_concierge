@@ -69,6 +69,15 @@ Exceptions: rows of `(repo, ruleId, reason, expiresAt, status, createdAt)`. The 
 - **`ToolHost` interface:** tools depend on an interface, not on the Durable Object, so they're unit-tested with an in-memory fake (`test/agent/fake-host.ts`).
 - **Client bundle:** 828 kB (223 kB gzip), mostly `agents` and `ai` client code. To revisit in Phase 5 (code-split markdown, check for tree-shaking leaks).
 
+## Phase 3 workflow decisions
+
+- **Testable pipeline:** `runAuditPipeline` (`src/workflows/pipeline.ts`) is pure orchestration over a `StepRunner` interface. `AuditWorkflow` only wires in the real `step`, GitHub client, Workers AI and agent RPC. `test/workflow.test.ts` runs the real pipeline with a fake runner that follows Workflows' retry semantics.
+- **The chat waits, within a bound:** `startAudit` starts the workflow and awaits an in-memory waiter that `onWorkflowComplete`/`onWorkflowError` resolves (up to 120 s). If nobody is waiting (timeout, or the agent restarted), the result is posted to chat as a deterministic markdown message (`reportMarkdown`). Scheduled audits in Phase 4 use the same path.
+- **One audit at a time per agent:** a second request while one is running gets a clear message. Runs older than 10 minutes count as stale.
+- **Errors:** an invalid repo is rejected before any workflow starts. 404, rate limit, unauthorized and empty repo come back as values with a hint and mark the failed step red. 5xx and network errors are retried, then reported as "failed after retries". An LLM failure still saves the report, with `triageStatus: "unavailable"`.
+- **Progress:** `reportProgress` → `onWorkflowProgress` → `applyProgress` (idempotent, never regresses a finished step) → `setState` → UI step list with ✓ / ◌ / ✗ / –.
+- **Verified end to end** with `npm run dev` (Workers AI remote, Workflows local) using a Node driver built on the SDK's `WebSocketChatTransport`: audit (6 live steps, ~7–12 s), fix Q&A, exception + approval, re-audit honoring the waiver (46 → 61), custom rule, and a 404.
+
 ## Context-window strategy (Llama 3.3, 24k tokens)
 
 - Raw files never go to the LLM. Triage input is `Finding[]` JSON plus at most 2 KB of excerpts per finding, truncated in code.

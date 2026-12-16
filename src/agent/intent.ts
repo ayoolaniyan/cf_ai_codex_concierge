@@ -18,3 +18,29 @@ export function lastUserText(messages: readonly { role: string; parts: readonly 
 	}
 	return "";
 }
+
+export type StepOverride =
+	| { toolChoice: { type: "tool"; toolName: "startAudit" } }
+	| { toolChoice: "none"; activeTools: []; instructions: string }
+	| undefined;
+
+/** Appended on the answer step: with tools off, Llama otherwise echoes the tool call as JSON text. */
+export const ANSWER_STEP_INSTRUCTIONS = `
+
+## Now answer
+The tool has already run and its result is in the conversation above. Do not call tools and do not output JSON or function-call syntax.
+Write your reply to the user in plain markdown, based only on that tool result. If it contains "error", explain it and any "hint" in one or two sentences.`;
+
+/**
+ * Per-step tool policy for Llama 3.3, which tends to repeat the same tool call
+ * until the step limit and never answer:
+ *  - step 0 of a clear audit request: force startAudit;
+ *  - after any step that called tools: tools off, explicit "answer now" instructions.
+ * Every demo story needs exactly one tool round per turn.
+ */
+export function stepPolicy(stepNumber: number, previousStepToolCalls: number, forceAudit: boolean, instructions: string): StepOverride {
+	if (stepNumber === 0 && forceAudit) return { toolChoice: { type: "tool", toolName: "startAudit" } };
+	// activeTools: [] keeps tool definitions out of the request entirely; toolChoice "none" alone does not.
+	if (previousStepToolCalls > 0) return { toolChoice: "none", activeTools: [], instructions: instructions + ANSWER_STEP_INSTRUCTIONS };
+	return undefined;
+}

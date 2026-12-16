@@ -79,12 +79,13 @@ export class CodexDb {
 		this.sql`CREATE INDEX IF NOT EXISTS exceptions_repo ON exceptions (repo, expires_at)`;
 	}
 
+	/** Idempotent: a retried persist step re-sending the same report is a no-op. */
 	saveAudit(r: AuditReport): void {
-		this.sql`INSERT INTO audits (id, repo, commit_sha, default_branch, created_at, score, summary_json, truncated, triage_status, triage_json)
+		this.sql`INSERT OR IGNORE INTO audits (id, repo, commit_sha, default_branch, created_at, score, summary_json, truncated, triage_status, triage_json)
 			VALUES (${r.id}, ${r.repo}, ${r.commitSha}, ${r.defaultBranch}, ${r.createdAt}, ${r.score}, ${JSON.stringify(r.summary)},
 				${r.truncated ? 1 : 0}, ${r.triageStatus}, ${r.triage ? JSON.stringify(r.triage) : null})`;
 		for (const f of r.findings) {
-			this.sql`INSERT INTO findings (audit_id, rule_id, severity, passed, message, evidence_json, waived_json)
+			this.sql`INSERT OR IGNORE INTO findings (audit_id, rule_id, severity, passed, message, evidence_json, waived_json)
 				VALUES (${r.id}, ${f.ruleId}, ${f.severity}, ${f.passed ? 1 : 0}, ${f.message},
 					${f.evidence ? JSON.stringify(f.evidence) : null}, ${f.waived ? JSON.stringify(f.waived) : null})`;
 		}
@@ -94,6 +95,11 @@ export class CodexDb {
 	audits(repo: string, limit = 10, offset = 0): AuditReport[] {
 		const rows = this.sql<AuditRow>`SELECT * FROM audits WHERE repo = ${repo} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`;
 		return rows.map((row) => this.hydrate(row));
+	}
+
+	getAudit(id: string): AuditReport | undefined {
+		const row = this.sql<AuditRow>`SELECT * FROM audits WHERE id = ${id}`[0];
+		return row ? this.hydrate(row) : undefined;
 	}
 
 	latestAudit(repo: string): AuditReport | undefined {

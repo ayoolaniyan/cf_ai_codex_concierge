@@ -2,6 +2,7 @@ import { useAgentChat } from "@cloudflare/ai-chat/react";
 import { useAgent } from "agents/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { CodexState } from "../shared/types";
+import { AuditProgress } from "./components/AuditProgress";
 import { MessageView } from "./components/MessageView";
 import { type ConnectionState, StatusBar } from "./components/StatusBar";
 import { useSessionId } from "./hooks/useSessionId";
@@ -66,6 +67,7 @@ export function App() {
 			</header>
 
 			<StatusBar connection={connection} chatStatus={status} state={state} />
+			{state && <AuditProgress audit={state.lastAudit} />}
 
 			<main className="chat">
 				{messages.length === 0 && (

@@ -55,3 +55,20 @@ describe("systemPrompt", () => {
 		expect(p.length).toBeLessThan(4000); // keep the prompt small for a 24k window
 	});
 });
+
+describe("stepPolicy", () => {
+	it("forces startAudit on the first step of an audit request", async () => {
+		const { stepPolicy } = await import("../../src/agent/intent");
+		expect(stepPolicy(0, 0, true, "base")).toEqual({ toolChoice: { type: "tool", toolName: "startAudit" } });
+	});
+	it("allows free choice on the first step otherwise", async () => {
+		const { stepPolicy } = await import("../../src/agent/intent");
+		expect(stepPolicy(0, 0, false, "base")).toBeUndefined();
+	});
+	it("disables tools after a step that called one (stops Llama's repeat loops)", async () => {
+		const { stepPolicy } = await import("../../src/agent/intent");
+		const next = stepPolicy(1, 1, true, "base");
+		expect(next).toMatchObject({ toolChoice: "none", instructions: expect.stringMatching(/^base[\s\S]*do not output JSON/i) });
+		expect(stepPolicy(2, 2, false, "base")).toMatchObject({ toolChoice: "none" });
+	});
+});

@@ -71,3 +71,22 @@ export function findingDetail(report: AuditReport, rules: readonly Rule[], ruleI
 		whyItMatters: rule.rationale,
 	};
 }
+
+/**
+ * Deterministic markdown summary, used when a result must be posted to chat
+ * without an LLM turn (e.g. the chat stopped waiting, or a scheduled audit).
+ */
+export function reportMarkdown(report: AuditReport, rules: readonly Rule[]): string {
+	const view = reportForModel(report, rules);
+	const lines = [`**Audit of \`${report.repo}\` complete: score ${report.score}/100** (commit \`${view.commit ?? "?"}\`)`];
+	if (report.triage?.summary) lines.push("", report.triage.summary);
+	if (view.failed.length === 0) lines.push("", "All codex rules pass.");
+	for (const sev of [...SEVERITIES].reverse()) {
+		const items = view.failed.filter((f) => f.severity === sev);
+		if (items.length === 0) continue;
+		lines.push("", `**${sev}**`, ...items.map((f) => `- \`${f.ruleId}\`: ${f.message}`));
+	}
+	if (view.waived.length > 0) lines.push("", `Waived: ${view.waived.map((w) => `\`${w.ruleId}\``).join(", ")}`);
+	if (report.triageStatus === "unavailable") lines.push("", "_LLM triage was unavailable; this summary comes straight from the deterministic rules._");
+	return lines.join("\n");
+}

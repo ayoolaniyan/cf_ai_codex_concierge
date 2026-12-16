@@ -40,7 +40,7 @@ export class FakeHost implements ToolHost {
 	async audit(ref: RepoRef): Promise<AuditOutcome> {
 		this.auditCalls.push(ref);
 		const outcome = this.nextAudit ?? { ok: true, report: reportFor(`${ref.owner}/${ref.repo}`.toLowerCase()) };
-		if (outcome.ok) {
+		if (outcome.ok === true) {
 			this.reports.set(outcome.report.repo, outcome.report);
 			this.activeRepo = outcome.report.repo;
 		}

@@ -46,6 +46,7 @@ function ExceptionSummary({ input }: { input: unknown }) {
 function outputLine(name: string, output: unknown): string | null {
 	if (!isRecord(output)) return null;
 	if (typeof output.error === "string") return `⚠ ${output.error}${typeof output.hint === "string" ? ` ${output.hint}` : ""}`;
+	if (output.status === "running") return "Still running; the result will be posted here when it finishes.";
 	if (name === "startAudit" || name === "getLatestReport") {
 		if (typeof output.score === "number") return `${output.repo}: score ${output.score}/100`;
 	}

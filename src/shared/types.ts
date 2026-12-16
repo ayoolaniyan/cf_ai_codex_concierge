@@ -19,6 +19,8 @@ export interface LastAudit {
 	status: AuditStatus;
 	repo?: string;
 	auditId?: string;
+	/** Workflow instance running this audit. */
+	instanceId?: string;
 	score?: number;
 	message?: string;
 	startedAt?: string;

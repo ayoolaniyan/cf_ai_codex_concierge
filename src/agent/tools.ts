@@ -5,7 +5,11 @@ import { parseRepoRef, type RepoRef } from "../github/repo-ref";
 import type { AuditReport, CodexExceptionRecord } from "../shared/types";
 import { findingDetail, reportForModel } from "./report-view";
 
-export type AuditOutcome = { ok: true; report: AuditReport } | { ok: false; error: string; hint?: string };
+export type AuditOutcome =
+	| { ok: true; report: AuditReport }
+	| { ok: false; error: string; hint?: string }
+	/** The workflow is still going after the tool's wait window; results get posted to chat later. */
+	| { ok: "running"; repo: string };
 
 /** What the tools need from the agent. Keeps tools testable without a Durable Object. */
 export interface ToolHost {
@@ -17,11 +21,30 @@ export interface ToolHost {
 	addException(input: { repo: string; ruleId: string; reason: string; days: number }): CodexExceptionRecord;
 }
 
+/**
+ * Llama 3.3 follows instructions placed in tool results more reliably than
+ * ones in a long system prompt, so the audit result carries its reply format.
+ */
+export const AUDIT_REPLY_FORMAT =
+	"Start with '**Score: N/100**'. Then list failed rules grouped under severity headings (critical, high, medium, low), each as '- `rule-id`: message'. Then 'Top 3 fixes', using triage.topFixes if present, each with one sentence on why it matters. Mention waived rules. Use only this data.";
+
 export const DEFAULT_EXCEPTION_DAYS = 90;
 export const MAX_EXCEPTION_DAYS = 365;
 
 /** Llama sometimes wraps ids in backticks/quotes or passes "" for omitted fields. */
 const clean = (s: string | undefined) => s?.trim().replace(/^[`'"]+|[`'"]+$/g, "") || undefined;
+
+/** Normalizes paths given as an array, a JSON array string, or a comma-separated string. */
+export function toPathList(paths: string[] | string): string[] {
+	if (Array.isArray(paths)) return paths;
+	try {
+		const parsed: unknown = JSON.parse(paths);
+		if (Array.isArray(parsed)) return parsed.filter((p): p is string => typeof p === "string");
+	} catch {
+		// not JSON
+	}
+	return paths.split(",").map((p) => clean(p) ?? "").filter(Boolean);
+}
 
 function resolveRepo(host: ToolHost, input: string | undefined): string | null {
 	const ref = input ? parseRepoRef(clean(input) ?? "") : null;
@@ -53,8 +76,11 @@ export function createTools(host: ToolHost) {
 				const ref = parseRepoRef(clean(repo) ?? "");
 				if (!ref) return { error: `"${repo}" is not a valid GitHub repository. Use owner/repo or a github.com URL.` };
 				const outcome = await host.audit(ref);
+				if (outcome.ok === "running") {
+					return { status: "running", repo: outcome.repo, note: "The audit is still running. The result will be posted in this chat when it finishes." };
+				}
 				if (!outcome.ok) return { error: outcome.error, hint: outcome.hint };
-				return reportForModel(outcome.report, host.rules());
+				return { ...reportForModel(outcome.report, host.rules()), replyFormat: AUDIT_REPLY_FORMAT };
 			},
 		}),
 
@@ -94,10 +120,11 @@ export function createTools(host: ToolHost) {
 				id: z.string().describe("kebab-case id, e.g. changelog-present"),
 				severity: z.enum(SEVERITIES),
 				description: z.string().describe("One sentence, e.g. 'A CHANGELOG.md exists'"),
-				paths: z.array(z.string()).describe("Accepted file paths, e.g. ['CHANGELOG.md']"),
+				// Llama sometimes sends the array as a JSON string; accept both.
+				paths: z.union([z.array(z.string()), z.string()]).describe("Accepted file paths, e.g. ['CHANGELOG.md']"),
 			}),
 			execute: async ({ id, severity, description, paths }) => {
-				const result = host.addCustomRule({ id: clean(id) ?? "", severity, description, kind: "file-exists", anyOf: paths });
+				const result = host.addCustomRule({ id: clean(id) ?? "", severity, description, kind: "file-exists", anyOf: toPathList(paths) });
 				return result.ok ? { added: result.rule, note: "Applies from the next audit." } : { error: result.error };
 			},
 		}),
