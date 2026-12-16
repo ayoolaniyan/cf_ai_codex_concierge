@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { CodexState } from "../shared/types";
 import { AuditProgress } from "./components/AuditProgress";
 import { MessageView } from "./components/MessageView";
+import { SidePanel } from "./components/SidePanel";
 import { type ConnectionState, StatusBar } from "./components/StatusBar";
 import { useSessionId } from "./hooks/useSessionId";
 
@@ -11,6 +12,8 @@ const SUGGESTIONS = [
 	"Audit github.com/cloudflare/workers-sdk",
 	"How do I fix the missing CODEOWNERS?",
 	"Request an exception for pinned-actions. We vendor our actions.",
+	"What changed since the last audit?",
+	"Re-audit this every day",
 	"Add a rule: every repo must have a CHANGELOG.md",
 ];
 
@@ -69,43 +72,48 @@ export function App() {
 			<StatusBar connection={connection} chatStatus={status} state={state} />
 			{state && <AuditProgress audit={state.lastAudit} />}
 
-			<main className="chat">
-				{messages.length === 0 && (
-					<div className="empty">
-						<p>Audit a public GitHub repository against the engineering codex, then ask how to fix what it finds.</p>
-						<div className="suggestions">
-							{SUGGESTIONS.map((s) => (
-								<button key={s} type="button" className="chip" onClick={() => send(s)} disabled={connection !== "open"}>
-									{s}
-								</button>
-							))}
-						</div>
-					</div>
-				)}
-				{messages.map((m) => (
-					<MessageView key={m.id} message={m} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />
-				))}
-				<div ref={bottomRef} />
-			</main>
+			<div className="layout">
+				<div className="chat-column">
+					<main className="chat">
+						{messages.length === 0 && (
+							<div className="empty">
+								<p>Audit a public GitHub repository against the engineering codex, then ask how to fix what it finds.</p>
+								<div className="suggestions">
+									{SUGGESTIONS.map((s) => (
+										<button key={s} type="button" className="chip" onClick={() => send(s)} disabled={connection !== "open"}>
+											{s}
+										</button>
+									))}
+								</div>
+							</div>
+						)}
+						{messages.map((m) => (
+							<MessageView key={m.id} message={m} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />
+						))}
+						<div ref={bottomRef} />
+					</main>
 
-			<form className="composer" onSubmit={onSubmit}>
-				<input
-					value={input}
-					onChange={(e) => setInput(e.target.value)}
-					placeholder="Audit github.com/owner/repo…"
-					aria-label="Message"
-					autoFocus
-				/>
-				{busy ? (
-					<button type="button" className="btn" onClick={stop}>
-						Stop
-					</button>
-				) : (
-					<button type="submit" className="btn btn-primary" disabled={!input.trim() || connection !== "open"}>
-						Send
-					</button>
-				)}
-			</form>
+					<form className="composer" onSubmit={onSubmit}>
+						<input
+							value={input}
+							onChange={(e) => setInput(e.target.value)}
+							placeholder="Audit github.com/owner/repo…"
+							aria-label="Message"
+							autoFocus
+						/>
+						{busy ? (
+							<button type="button" className="btn" onClick={stop}>
+								Stop
+							</button>
+						) : (
+							<button type="submit" className="btn btn-primary" disabled={!input.trim() || connection !== "open"}>
+								Send
+							</button>
+						)}
+					</form>
+				</div>
+				{state && <SidePanel state={state} />}
+			</div>
 		</div>
 	);
 }

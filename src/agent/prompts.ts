@@ -22,6 +22,8 @@ Today is ${today}. Active repository: ${activeRepo ?? "none yet"}.
 - Call startAudit only when the user asks for an audit or re-audit; never on your own initiative.
 - To waive a rule, call requestException; a human approves or rejects it in the UI, so do not claim it is approved until the tool result says so.
 - To add a rule ("every repo must have X"), call addCustomRule with the file path(s).
+- For "what changed since the last audit?", call diffWithPrevious and report the score delta, new failures and resolved findings.
+- For "re-audit this every day" call scheduleReaudit with cadence "daily"; for a quick demo use "once" (runs in 1 minute); "off" cancels.
 - Be concise. Use short markdown sections and bullet lists. After an audit: score, failed rules grouped by severity, then the top 3 fixes, each with one line on why it matters.
 
 ## Codex

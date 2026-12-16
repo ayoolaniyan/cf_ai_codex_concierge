@@ -2,8 +2,8 @@ import { tool } from "ai";
 import { z } from "zod";
 import { type CustomRule, type Rule, SEVERITIES } from "../codex/types";
 import { parseRepoRef, type RepoRef } from "../github/repo-ref";
-import type { AuditReport, CodexExceptionRecord } from "../shared/types";
-import { findingDetail, reportForModel } from "./report-view";
+import type { AuditReport, CodexExceptionRecord, ScheduleSummary } from "../shared/types";
+import { diffForModel, findingDetail, reportForModel } from "./report-view";
 
 export type AuditOutcome =
 	| { ok: true; report: AuditReport }
@@ -18,7 +18,20 @@ export interface ToolHost {
 	audit(ref: RepoRef): Promise<AuditOutcome>;
 	latestReport(repo: string): AuditReport | undefined;
 	addCustomRule(rule: CustomRule): { ok: true; rule: CustomRule } | { ok: false; error: string };
-	addException(input: { repo: string; ruleId: string; reason: string; days: number }): CodexExceptionRecord;
+	addException(input: { repo: string; ruleId: string; reason: string; days: number }): Promise<CodexExceptionRecord>;
+	/** The two most recent audits, newest first. */
+	recentAudits(repo: string, limit: number): AuditReport[];
+	scheduleReaudit(repo: string, cadence: ScheduleRequest): Promise<{ ok: true; schedules: ScheduleSummary[]; cancelled: number } | { ok: false; error: string }>;
+}
+
+export type ScheduleRequest = "daily" | "once" | "off";
+
+/** Maps whatever the model sends ("every day", "in 1 minute", "stop") to a cadence. */
+export function toCadence(input: string): ScheduleRequest {
+	const s = input.toLowerCase();
+	if (/\b(off|stop|cancel|disable|none|remove)\b/.test(s)) return "off";
+	if (/\b(once|minute|min|now|test|demo|soon)\b|^\s*1\b/.test(s)) return "once";
+	return "daily";
 }
 
 /**
@@ -109,8 +122,42 @@ export function createTools(host: ToolHost) {
 				const problem = exceptionProblem(host, input);
 				if (problem || !host.activeRepo) return { approved: false, error: problem };
 				const days = Math.min(Math.max(Math.round(input.days ?? DEFAULT_EXCEPTION_DAYS), 1), MAX_EXCEPTION_DAYS);
-				const exception = host.addException({ repo: host.activeRepo, ruleId: clean(input.ruleId) ?? "", reason: clean(input.reason) ?? "", days });
+				const exception = await host.addException({ repo: host.activeRepo, ruleId: clean(input.ruleId) ?? "", reason: clean(input.reason) ?? "", days });
 				return { approved: true, exception, note: "Approved by a human. Applies from the next audit." };
+			},
+		}),
+
+		diffWithPrevious: tool({
+			description: "Compare the latest audit with the previous one: new failures, resolved findings, waivers and score change.",
+			inputSchema: z.object({ repo: z.string().optional().describe("owner/repo; omit for the active repo") }),
+			execute: async ({ repo }) => {
+				const key = resolveRepo(host, repo);
+				if (!key) return { error: "No repository has been audited yet." };
+				const [current, previous] = host.recentAudits(key, 2);
+				if (!current) return { error: `No audit stored for ${key}. Run startAudit first.` };
+				if (!previous) return { error: `Only one audit of ${key} is stored, so there is nothing to compare yet. Re-audit to compare.` };
+				return diffForModel(previous, current);
+			},
+		}),
+
+		scheduleReaudit: tool({
+			description: "Schedule re-audits of the active repo: 'daily' (08:00 UTC), 'once' (in 1 minute, for demos) or 'off' (cancel).",
+			inputSchema: z.object({
+				cadence: z.string().describe("daily, once, or off"),
+				repo: z.string().optional().describe("owner/repo; omit for the active repo"),
+			}),
+			execute: async ({ cadence, repo }) => {
+				const key = resolveRepo(host, repo);
+				if (!key) return { error: "No repository to schedule. Run an audit first." };
+				const result = await host.scheduleReaudit(key, toCadence(cadence));
+				if (!result.ok) return { error: result.error };
+				return {
+					repo: key,
+					cadence: toCadence(cadence),
+					cancelled: result.cancelled,
+					schedules: result.schedules,
+					note: "Results of scheduled audits are posted in this chat, with a diff against the previous audit.",
+				};
 			},
 		}),
 

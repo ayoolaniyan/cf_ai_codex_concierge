@@ -78,6 +78,15 @@ Exceptions: rows of `(repo, ruleId, reason, expiresAt, status, createdAt)`. The 
 - **Progress:** `reportProgress` → `onWorkflowProgress` → `applyProgress` (idempotent, never regresses a finished step) → `setState` → UI step list with ✓ / ◌ / ✗ / –.
 - **Verified end to end** with `npm run dev` (Workers AI remote, Workflows local) using a Node driver built on the SDK's `WebSocketChatTransport`: audit (6 live steps, ~7–12 s), fix Q&A, exception + approval, re-audit honoring the waiver (46 → 61), custom rule, and a 404.
 
+## Phase 4 memory decisions
+
+- **Side panel from synced state:** `codex`, `exceptions` (active), `history` (last 10 audits) and `schedules` are derived from SQLite and the scheduler by `refreshPanel()`. That runs on `onStart` and after every change (audit saved, exception added or expired, rule added, schedule changed). The UI never queries; it renders state. Older persisted state is filled from `INITIAL_STATE`.
+- **Diff:** `diffFindings` (`src/codex/diff.ts`) is pure and rule-by-rule. It reports new failures, resolved, newly waived, waiver ended (e.g. an expired exception), still failing, and added or removed rules. The LLM gets `diffForModel`; posted messages use `diffMarkdown`.
+- **Scheduling:** `scheduleReaudit` → `this.schedule("0 8 * * *", "runScheduledAudit", { repo })` for daily (an existing daily schedule for the repo is replaced, not stacked), `this.schedule(60, …)` for the demo, and "off" cancels all. `runScheduledAudit` reuses `startAuditRun`. With no chat turn waiting, `onWorkflowComplete` posts the deterministic report plus a diff to chat via `persistMessages`.
+- **Exception expiry:** the engine and SQL already ignore expired exceptions. In addition, each approved exception schedules `onExceptionExpired` at `expiresAt`, which refreshes the panel and posts a notice to chat. The diff then labels the rule "waiver ended".
+- **Tool budget:** exactly 6 tools (enforced by a test).
+- **Verified end to end:** audit → diff ("only one audit") → custom rule → exception approved → re-audit (46 → 51) → diff (+5, new `changelog-present` failure, `security-policy` newly waived) → daily schedule → 1-minute schedule. **The scheduled audit fired on its own about 80 s later and posted its report plus diff to the chat.** The panel history updated to `[51, 51, 46]` and the one-shot schedule disappeared.
+
 ## Context-window strategy (Llama 3.3, 24k tokens)
 
 - Raw files never go to the LLM. Triage input is `Finding[]` JSON plus at most 2 KB of excerpts per finding, truncated in code.

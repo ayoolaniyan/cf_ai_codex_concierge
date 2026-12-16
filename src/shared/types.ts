@@ -28,17 +28,55 @@ export interface LastAudit {
 	steps: AuditStepState[];
 }
 
+export interface CodexRuleSummary {
+	id: string;
+	severity: Finding["severity"];
+	description: string;
+	builtIn: boolean;
+}
+
+export interface AuditHistoryItem {
+	id: string;
+	repo: string;
+	createdAt: string;
+	score: number;
+	failed: number;
+	waived: number;
+	commitSha: string | null;
+	triageStatus: TriageStatus;
+}
+
+export type ScheduleCadence = "daily" | "once";
+
+export interface ScheduleSummary {
+	id: string;
+	repo: string;
+	cadence: ScheduleCadence;
+	/** ISO time of the next run. */
+	nextRunAt: string;
+	cron?: string;
+}
+
 /** State synced to every connected client via setState(). Server-authoritative. */
 export interface CodexState {
 	customRules: CustomRule[];
 	activeRepo: string | null;
 	lastAudit: LastAudit;
+	/** Side panel data (derived from SQLite + scheduler, refreshed on every change). */
+	codex: CodexRuleSummary[];
+	exceptions: CodexExceptionRecord[];
+	history: AuditHistoryItem[];
+	schedules: ScheduleSummary[];
 }
 
 export const INITIAL_STATE: CodexState = {
 	customRules: [],
 	activeRepo: null,
 	lastAudit: { status: "idle", steps: [] },
+	codex: [],
+	exceptions: [],
+	history: [],
+	schedules: [],
 };
 
 export type TriageStatus = "ok" | "unavailable" | "skipped";

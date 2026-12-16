@@ -217,3 +217,13 @@ start phase 3
 ```
 
 **Done:** Moved the audit into `AuditWorkflow` (6 durable steps with retries and timeouts, 1 MiB-aware budgets, LLM triage with a schema, guardrails and a deterministic fallback, persist via agent RPC). Live step progress goes through `onWorkflowProgress` → synced state → a UI step list. Clear errors for invalid repos, 404s, rate limits (`GITHUB_TOKEN` hint) and LLM failure (report saved, triage unavailable). Ran the full demo end to end against real GitHub and Llama 3.3, found and fixed Llama tool-call loops and JSON echoes (one tool round per turn, no tools on the answer step), and documented it in API_NOTES. 218 tests.
+
+---
+
+## 5. Phase 4: Memory features
+
+```text
+start Phase 4
+```
+
+**Done:** Added `diffWithPrevious` (pure rule-by-rule diff with score delta), `scheduleReaudit` (daily cron at 08:00 UTC, a 1-minute demo run, off) using the Agent scheduler, exception expiry reminders, and a live side panel (audit history, active exceptions, schedules, codex with custom rules) driven by synced state. Scheduled results are posted to chat with a diff. Verified end to end, including a scheduled audit firing by itself. 235 tests.

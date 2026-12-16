@@ -20,6 +20,9 @@ describe("triage guardrails", () => {
 		expect(t.summary.length).toBe(800);
 		expect(t.topFixes[0]?.title.length).toBe(120);
 	});
+	it("strips leading punctuation from the summary", () => {
+		expect(sanitizeTriage({ summary: ": The audit found issues.", topFixes: [] }, []).summary).toBe("The audit found issues.");
+	});
 	it("falls back to deterministic severity ranking when every LLM fix was filtered", () => {
 		const t = withFallbackFixes({ summary: "s", topFixes: [] }, failed, BUILT_IN_RULES);
 		expect(t.topFixes.map((f) => f.ruleId)).toEqual(["no-secrets-in-tree", "ci-present", "codeowners-present"]);

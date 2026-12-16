@@ -134,3 +134,48 @@ describe("toPathList", () => {
 		expect(toPathList(input)).toEqual(expected);
 	});
 });
+
+describe("diffWithPrevious", () => {
+	it("compares the two most recent audits", async () => {
+		const host = new FakeHost();
+		host.activeRepo = "acme/demo";
+		host.reports.set("acme/demo", reportFor("acme/demo"));
+		host.olderAudits.set("acme/demo", [reportFor("acme/demo", (s) => (s.paths = s.paths.filter((p) => p !== "LICENSE")))]);
+		const out = await run(createTools(host).diffWithPrevious.execute as AnyFn, {});
+		expect(out).toMatchObject({ scoreDelta: 8, resolved: [{ ruleId: "license-present" }] });
+	});
+	it("explains when there is only one audit", async () => {
+		const host = new FakeHost();
+		host.activeRepo = "acme/demo";
+		host.reports.set("acme/demo", reportFor("acme/demo"));
+		expect((await run(createTools(host).diffWithPrevious.execute as AnyFn, {})).error).toContain("Only one audit");
+	});
+});
+
+describe("scheduleReaudit", () => {
+	it.each([
+		["daily", "daily"],
+		["every day", "daily"],
+		["in 1 minute", "once"],
+		["once", "once"],
+		["1 min demo", "once"],
+		["off", "off"],
+		["stop it", "off"],
+	])("normalizes %j → %s", async (input, expected) => {
+		const { toCadence } = await import("../../src/agent/tools");
+		expect(toCadence(input)).toBe(expected);
+	});
+	it("schedules the active repo", async () => {
+		const host = new FakeHost();
+		host.activeRepo = "acme/demo";
+		const out = await run(createTools(host).scheduleReaudit.execute as AnyFn, { cadence: "daily" });
+		expect(host.scheduleCalls).toEqual([{ repo: "acme/demo", cadence: "daily" }]);
+		expect(out).toMatchObject({ cadence: "daily", schedules: [{ cadence: "daily" }] });
+	});
+	it("needs a repo", async () => {
+		expect((await run(createTools(new FakeHost()).scheduleReaudit.execute as AnyFn, { cadence: "daily" })).error).toBeDefined();
+	});
+	it("exposes exactly six tools (Llama 3.3 budget)", () => {
+		expect(Object.keys(createTools(new FakeHost()))).toHaveLength(6);
+	});
+});

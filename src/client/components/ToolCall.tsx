@@ -13,6 +13,8 @@ const LABELS: Record<string, string> = {
 	getLatestReport: "Read latest report",
 	requestException: "Exception request",
 	addCustomRule: "Add custom rule",
+	diffWithPrevious: "Compare with previous audit",
+	scheduleReaudit: "Schedule re-audit",
 };
 
 const STATE_TEXT: Record<ReturnType<typeof getToolPartState>, string> = {
@@ -54,6 +56,12 @@ function outputLine(name: string, output: unknown): string | null {
 		return `Waived until ${String(output.exception.expiresAt).slice(0, 10)}`;
 	}
 	if (name === "addCustomRule" && isRecord(output.added)) return `Added \`${String(output.added.id)}\``;
+	if (name === "diffWithPrevious" && typeof output.scoreDelta === "number") {
+		return `Score ${output.scoreDelta >= 0 ? "+" : ""}${output.scoreDelta} since the previous audit`;
+	}
+	if (name === "scheduleReaudit" && Array.isArray(output.schedules)) {
+		return output.schedules.length ? `${output.schedules.length} schedule(s) active for ${String(output.repo)}` : `Schedules cancelled for ${String(output.repo)}`;
+	}
 	return null;
 }
 

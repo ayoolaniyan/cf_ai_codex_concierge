@@ -55,7 +55,9 @@ export function sanitizeTriage(triage: Triage, failedRuleIds: readonly string[])
 		.filter((f) => allowed.has(f.ruleId) && !seen.has(f.ruleId) && seen.add(f.ruleId))
 		.slice(0, 3)
 		.map((f) => ({ ruleId: f.ruleId, title: f.title.trim().slice(0, 120), why: f.why.trim().slice(0, 300) }));
-	return { summary: triage.summary.trim().slice(0, 800), topFixes };
+	// Llama sometimes starts with stray punctuation (": The audit…").
+	const summary = triage.summary.trim().replace(/^[\s:;,.\-–—]+/, "").slice(0, 800);
+	return { summary, topFixes };
 }
 
 /**

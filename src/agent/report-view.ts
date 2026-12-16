@@ -1,3 +1,4 @@
+import { diffFindings } from "../codex/diff";
 import { truncate } from "../codex/paths";
 import { type Rule, SEVERITIES, type Severity } from "../codex/types";
 import type { AuditReport } from "../shared/types";
@@ -88,5 +89,44 @@ export function reportMarkdown(report: AuditReport, rules: readonly Rule[]): str
 	}
 	if (view.waived.length > 0) lines.push("", `Waived: ${view.waived.map((w) => `\`${w.ruleId}\``).join(", ")}`);
 	if (report.triageStatus === "unavailable") lines.push("", "_LLM triage was unavailable; this summary comes straight from the deterministic rules._");
+	return lines.join("\n");
+}
+
+const short = (sha: string | null) => sha?.slice(0, 7) ?? null;
+
+/** Structured comparison of the two most recent audits, for the LLM. */
+export function diffForModel(previous: AuditReport, current: AuditReport) {
+	const d = diffFindings(previous.findings, current.findings);
+	return {
+		repo: current.repo,
+		from: { auditedAt: previous.createdAt, score: previous.score, commit: short(previous.commitSha) },
+		to: { auditedAt: current.createdAt, score: current.score, commit: short(current.commitSha) },
+		scoreDelta: current.score - previous.score,
+		commitChanged: previous.commitSha !== current.commitSha,
+		newFailures: d.newFailures,
+		resolved: d.resolved,
+		newlyWaived: d.newlyWaived,
+		waiverEnded: d.waiverEnded,
+		stillFailing: d.stillFailing.map((f) => f.ruleId),
+		addedRules: d.addedRules,
+		removedRules: d.removedRules,
+	};
+}
+
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+/** Deterministic markdown for "what changed", appended to posted (e.g. scheduled) audit results. */
+export function diffMarkdown(previous: AuditReport, current: AuditReport): string {
+	const v = diffForModel(previous, current);
+	const lines = [`**Since ${v.from.auditedAt.slice(0, 16).replace("T", " ")} UTC:** score ${v.from.score} → ${v.to.score} (${signed(v.scoreDelta)})${v.commitChanged ? `, commit \`${v.from.commit}\` → \`${v.to.commit}\`` : ", same commit"}`];
+	const list = (label: string, items: { ruleId: string }[]) => {
+		if (items.length) lines.push(`- ${label}: ${items.map((i) => `\`${i.ruleId}\``).join(", ")}`);
+	};
+	list("New failures", v.newFailures);
+	list("Resolved", v.resolved);
+	list("Newly waived", v.newlyWaived);
+	list("Waiver ended", v.waiverEnded);
+	list("New rules", v.addedRules.map((ruleId) => ({ ruleId })));
+	if (lines.length === 1) lines.push("- No rule changed status.");
 	return lines.join("\n");
 }

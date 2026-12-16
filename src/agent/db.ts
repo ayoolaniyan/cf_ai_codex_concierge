@@ -1,5 +1,5 @@
 import type { AuditSummary, Finding } from "../codex/types";
-import type { AuditReport, CodexExceptionRecord, Triage, TriageStatus } from "../shared/types";
+import type { AuditHistoryItem, AuditReport, CodexExceptionRecord, Triage, TriageStatus } from "../shared/types";
 
 type SqlValue = string | number | boolean | null;
 /** Matches Agent#sql: a tagged template whose interpolations are bound parameters. */
@@ -104,6 +104,29 @@ export class CodexDb {
 
 	latestAudit(repo: string): AuditReport | undefined {
 		return this.audits(repo, 1)[0];
+	}
+
+	/** Lightweight history rows for the side panel (no findings). */
+	history(repo: string, limit = 10): AuditHistoryItem[] {
+		const rows = this.sql<AuditRow>`SELECT * FROM audits WHERE repo = ${repo} ORDER BY created_at DESC LIMIT ${limit}`;
+		return rows.map((r) => {
+			const summary = JSON.parse(r.summary_json) as AuditSummary;
+			return {
+				id: r.id,
+				repo: r.repo,
+				createdAt: r.created_at,
+				score: r.score,
+				failed: summary.failed,
+				waived: summary.waived,
+				commitSha: r.commit_sha,
+				triageStatus: r.triage_status,
+			};
+		});
+	}
+
+	getException(id: string): CodexExceptionRecord | undefined {
+		const r = this.sql<ExceptionRow>`SELECT * FROM exceptions WHERE id = ${id}`[0];
+		return r ? { id: r.id, repo: r.repo, ruleId: r.rule_id, reason: r.reason, createdAt: r.created_at, expiresAt: r.expires_at } : undefined;
 	}
 
 	addException(e: CodexExceptionRecord): void {
