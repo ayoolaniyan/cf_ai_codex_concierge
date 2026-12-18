@@ -236,4 +236,14 @@ start Phase 4
 start Phase 5
 ```
 
-**Done:** _pending_
+**Done:** Added 9 integration tests in the Workers runtime (agent, real AuditWorkflow engine with mocked network steps, SQLite, state, scheduler), a self-audit test that enforces a score of 100, CI with SHA-pinned actions, CODEOWNERS, SECURITY.md, Dependabot, LICENSE and a README stub. Fixed a cold-start test timeout found by simulating CI on a fresh clone. 245 tests. Deploy deferred at the user's request.
+
+---
+
+## 7. Phase 5 (continued): Push to GitHub
+
+```text
+start Phase 5 but do not deploy the app to my Cloudflare yet. I already started a repo on my gitHub named: cf_ai_codex_concierge.git push the main and feat/assignment branches
+```
+
+**Done:** Added the `origin` remote (SSH) and pushed `main` and `feat/assignment`. Checked the CI run on GitHub. No deploy.
