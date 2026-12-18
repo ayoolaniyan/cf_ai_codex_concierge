@@ -1,0 +1,11 @@
+{
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"composite": true,
+		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+		"lib": ["es2024"],
+		"types": []
+	},
+	"include": ["worker-configuration.d.ts", "src/**/*.ts", "test/**/*.ts"],
+	"exclude": ["src/client/**", "test/integration/**", "test/self-audit.test.ts"]
+}

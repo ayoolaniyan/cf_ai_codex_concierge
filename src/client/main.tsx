@@ -1,9 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-
-function App() {
-	return <h1>Codex Concierge</h1>;
-}
+import { App } from "./App";
+import "./styles.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root missing");

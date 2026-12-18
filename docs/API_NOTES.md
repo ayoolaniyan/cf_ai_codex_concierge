@@ -162,7 +162,7 @@ Source: https://developers.cloudflare.com/agents/agent-class/state/index.md
 
 - `initialState` (class field), `this.state`, `this.setState(next)` (persists in SQLite and broadcasts to every client).
 - `validateStateChange(next, source)` runs synchronously and throws to reject. We use it to stop clients from writing state; only the server writes state.
-- `onStateChanged(state, source)` runs after a change. ⚠️ The brief/README wording "onStateUpdate" only exists on the **client** (`useAgent({ onStateUpdate })`). The server hook is `onStateChanged`.
+- `onStateChanged(state, source)` runs after a change. (The installed types also have a server-side `onStateUpdate`, marked `@deprecated Renamed to onStateChanged`.) ⚠️ The brief/README wording "onStateUpdate" only exists on the **client** (`useAgent({ onStateUpdate })`). The server hook is `onStateChanged`.
 - SQL: ``this.sql`SELECT ... WHERE id = ${id}` `` is a tagged template, and interpolated values become bound parameters. It returns rows as an array. Source: the run-workflows page.
 
 ## 9. Workflows
@@ -227,10 +227,51 @@ generateText({ model, output: Output.object({ schema }) })   // structured triag
 - `createAI` replaces `workers-ai-provider` (per the docs). It needs `ai@^7` and `@ai-sdk/provider@^4.0.22`.
 - Llama 3.3 70B fp8-fast: **24,000-token context**, `max_tokens` defaults to **256** (so we set `maxOutputTokens` explicitly for triage), function calling is supported, and `response_format` supports `json_schema`. Price: $0.293 per million input tokens, $2.253 per million output tokens.
 - Workers AI `@cf/` streams can't resume after a dropped connection (only catalog/dynamic routes can).
-- **Fallback plan:** if Llama 3.3's tool calling turns out unreliable in testing, change `MODEL_ID` in `wrangler.jsonc` (one line). Fallbacks used: _none yet. This section will be updated in Phase 2/3 if one is needed._
+- **Reliability guards for Llama 3.3 tool calling (Phase 2):**
+  - `prepareStep: ({ stepNumber }) => stepNumber === 0 && forceAudit ? { toolChoice: { type: "tool", toolName: "startAudit" } } : undefined`. A fresh user turn that matches "audit github.com/o/r" (`src/agent/intent.ts`) always calls the tool, whatever the model would have chosen.
+  - Tool inputs are cleaned up (backticks/quotes stripped, `""` treated as missing, `days` coerced and clamped), because Llama often wraps ids or sends empty strings.
+  - `needsApproval` is a **function**, `(input) => valid(input)`. Invalid requests skip the human prompt and fail fast in `execute`.
+  - History: the last 24 UI messages go through `pruneMessages({ toolCalls: "before-last-6-messages", emptyMessages: "remove" })`. Tool results are compact JSON (≤ 2 KB of evidence per finding). `maxOutputTokens: 1500`, `temperature: 0.2`.
+- **What we saw against real Llama 3.3 (Phase 3 end-to-end runs) and the fixes:**
+  1. *Repeat loops:* after a short or error tool result, Llama called the same tool again until `stopWhen`. Five identical `addCustomRule` calls, five failed audits. **Fix:** `stepPolicy` (`src/agent/intent.ts`) allows one tool round per turn.
+  2. *JSON echo:* with `toolChoice: "none"` alone, Llama printed the call as text (`{"name": "addCustomRule", …}`), because the tool definitions are still sent. **Fix:** the answer step uses `activeTools: []` (no tools in the request) plus answer-now `instructions`.
+  3. *Arrays as JSON strings:* `paths: "[\"CHANGELOG.md\"]"`. **Fix:** `z.union([z.array(z.string()), z.string()])` + `toPathList`.
+  4. *Format drift:* the system prompt alone didn't get "score, grouped by severity, rule ids". **Fix:** the `startAudit` result carries a `replyFormat` field. Llama follows instructions in tool results reliably.
+  5. *Triage citing waived or non-failed rules:* `sanitizeTriage` filters those out, and `withFallbackFixes` fills in a deterministic top 3 if nothing is left.
+  - ⚠️ `system` is deprecated in `ai@7` (`streamText`, `generateText` and `prepareStep`). Use `instructions`.
+- **Fallback plan:** if Llama 3.3's tool calling turns out unreliable in testing, change `MODEL_ID` in `wrangler.jsonc` (one line). Fallbacks used: **none**. The guards above made Llama 3.3 reliable for every demo story, so no model swap was needed.
 
 ## 12. Testing
 
 Source: https://developers.cloudflare.com/agents/getting-started/testing-your-agent/index.md (listed in llms.txt), plus the C3 template.
 
 - ⚠️ The brief says `@cloudflare/vitest-pool-workers`. The current package is **`@cloudflare/vitest-plugin`** (`cloudflareTest({ wrangler: { configPath } })` in `vitest.config.mts`, types `@cloudflare/vitest-plugin/types`, imports from `cloudflare:test`). Phase 1 runs the pure engine tests on plain Vitest (Node). Phase 5 adds the Workers pool project for agent and workflow integration tests.
+
+### Phase 5 verification of the Workers test setup
+
+Sources: https://developers.cloudflare.com/workers/testing/vitest-integration/ , …/configuration/ , …/test-apis/ , …/mock-outbound-requests/
+
+- Config used: one Vitest config with two `projects`. `unit` runs on Node. `workers` uses `cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, remoteBindings: false })`.
+- ⚠️ `SELF` is replaced by **`exports`** from `cloudflare:workers` (`exports.default.fetch(...)`). `env` also comes from `cloudflare:workers`.
+- Workers AI is a "remote only" binding. With `remoteBindings: false` the tests stay offline. `"remote": true` on the `ai` binding in wrangler.jsonc silences the warning; per the docs, `remote: false` is rejected for AI.
+- Workflows: `introspectWorkflow(env.AUDIT_WORKFLOW)` → `modifyAll(m => m.mockStepResult({ name }, value) / mockStepError / disableRetryDelays())` mocks the steps of instances started by the agent. The step names in `src/shared/audit-steps.ts` are the contract. Our workflow binding is in `workflows[]` (not `exports`), so no `miniflare.workflows` test binding was needed.
+- `runInDurableObject(stub, (instance) => …)` reads agent state and messages and calls `listSchedules()`. `getAgentByName(env.CodexAgent, name)` returns an RPC stub. ⚠️ RPC stubs turn a union return type into an un-narrowable promise type, so the tests cast back to `AuditOutcome`.
+- Global mocks such as MSW only reach the `main` Worker isolate. We mock at the step boundary instead, which also leaves `evaluate-rules` and `persist` (RPC back into the agent) running for real.
+
+## 13. Local development
+
+- `vite dev` starts a remote proxy session for the `AI` binding. Without `wrangler login`, it **refuses to start** (`CLOUDFLARE_API_TOKEN` required in non-interactive shells).
+- `npm run dev:local` (`LOCAL_ONLY=1`) passes `cloudflare({ remoteBindings: false })`. The UI, routing, WebSocket, state sync and SQLite all work offline. Only LLM calls fail, and the user sees "The model call failed…".
+- Agent HTTP endpoint for debugging: `GET /agents/codex-agent/<session>/get-messages` (persisted messages as JSON).
+
+## 14. Workflow limits that shaped the design
+
+Sources: https://developers.cloudflare.com/workflows/reference/limits/, https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/, https://developers.cloudflare.com/workflows/build/rules-of-workflows/
+
+- **1 MiB per step result** and 1 MiB event payload. So `capPaths` keeps the tree ≤ 700 KB, and `fetchFiles` keeps total contents ≤ 700 KB (64 KB per file). A truncated tree is flagged in the report.
+- `import { NonRetryableError } from "cloudflare:workflows"` is available, but we don't throw it. Final GitHub errors are **returned as step values** (`{ ok: false, error, hint }`), so they are neither retried nor dependent on catch semantics. Transient errors throw and use `retries`.
+- A step that exhausts its retries **can be caught** in `run()`, and the workflow continues. That's how `llm-triage` failures become `triageStatus: "unavailable"` while the report is still saved.
+- Step defaults are 5 retries, 10 s exponential delay and a 10-minute timeout. We set explicit, shorter values for each step (`src/workflows/pipeline.ts`).
+- Step names must be deterministic and steps idempotent. Step ids are constants, and `persist` uses `INSERT OR IGNORE`. "Now" is fixed in params (`requestedAt`).
+- Params are persisted by Workflows, so `GITHUB_TOKEN` is read from `env` inside the workflow and never passed in params.
+- `AgentWorkflow` auto-reports **unhandled** errors to `onWorkflowError` but never auto-reports completion. We call `step.reportComplete` / `step.reportError` explicitly.

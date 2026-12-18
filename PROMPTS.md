@@ -187,3 +187,63 @@ Start with Phase 0.
 `````
 
 **Done:** Read the 9 doc pages and checked them against the installed package types. Wrote `docs/API_NOTES.md` (doc/brief differences marked ⚠️) and `docs/PLAN.md`. Scaffolded from the C3 template with a Vite + React + Worker setup, the `exports`-form SQLite DO, `AUDIT_WORKFLOW` and `AI` bindings, and the `MODEL_ID` var. Ran `wrangler types`, then verified typecheck, build and `wrangler deploy --dry-run`.
+
+---
+
+## 2. Phase 1: Codex engine
+
+```text
+start Phase 1 in the newly created branch "feat/assignment"
+```
+
+**Done:** Built the pure-TS codex engine: 10 built-in rules (one file each), score, exception waivers, declarative custom rules, a typed rate-limit-aware GitHub client and a commit-pinned snapshot builder. Added 165 Vitest unit tests (pass/fail per rule, SHA-pinning and multi-stage Dockerfile edge cases, mocked GitHub errors). Mutation-checked the tests and ran a live smoke audit of a public repo.
+
+---
+
+## 3. Phase 2: Agent + chat + LLM
+
+```text
+start Phase 2
+```
+
+**Done:** Added `CodexAgent` (AIChatAgent + SQLite `audits`/`findings`/`exceptions` + server-authoritative synced state), a guardrailed system prompt, and four tools (`startAudit` inline, `getLatestReport`, `requestException` with `needsApproval`, `addCustomRule`). Forced tool choice for audit intents, compact ≤ 2 KB/finding tool results, and a React chat UI with streaming markdown, Approve/Reject buttons and a status bar. 188 tests. Verified routing, WebSocket, state sync and client-write rejection on `npm run dev:local`; the LLM path needs `wrangler login`.
+
+---
+
+## 4. Phase 3: Durable Workflow
+
+```text
+start phase 3
+```
+
+**Done:** Moved the audit into `AuditWorkflow` (6 durable steps with retries and timeouts, 1 MiB-aware budgets, LLM triage with a schema, guardrails and a deterministic fallback, persist via agent RPC). Live step progress goes through `onWorkflowProgress` → synced state → a UI step list. Clear errors for invalid repos, 404s, rate limits (`GITHUB_TOKEN` hint) and LLM failure (report saved, triage unavailable). Ran the full demo end to end against real GitHub and Llama 3.3, found and fixed Llama tool-call loops and JSON echoes (one tool round per turn, no tools on the answer step), and documented it in API_NOTES. 218 tests.
+
+---
+
+## 5. Phase 4: Memory features
+
+```text
+start Phase 4
+```
+
+**Done:** Added `diffWithPrevious` (pure rule-by-rule diff with score delta), `scheduleReaudit` (daily cron at 08:00 UTC, a 1-minute demo run, off) using the Agent scheduler, exception expiry reminders, and a live side panel (audit history, active exceptions, schedules, codex with custom rules) driven by synced state. Scheduled results are posted to chat with a diff. Verified end to end, including a scheduled audit firing by itself. 235 tests.
+
+---
+
+## 6. Phase 5: Quality, CI and deployment
+
+```text
+start Phase 5
+```
+
+**Done:** Added 9 integration tests in the Workers runtime (agent, real AuditWorkflow engine with mocked network steps, SQLite, state, scheduler), a self-audit test that enforces a score of 100, CI with SHA-pinned actions, CODEOWNERS, SECURITY.md, Dependabot, LICENSE and a README stub. Fixed a cold-start test timeout found by simulating CI on a fresh clone. 245 tests. Deploy deferred at the user's request.
+
+---
+
+## 7. Phase 5 (continued): Push to GitHub
+
+```text
+start Phase 5 but do not deploy the app to my Cloudflare yet. I already started a repo on my gitHub named: cf_ai_codex_concierge.git push the main and feat/assignment branches
+```
+
+**Done:** Added the `origin` remote (SSH) and pushed `main` and `feat/assignment`. Checked the CI run on GitHub. No deploy.
