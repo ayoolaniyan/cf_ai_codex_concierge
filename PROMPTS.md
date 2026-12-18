@@ -227,3 +227,13 @@ start Phase 4
 ```
 
 **Done:** Added `diffWithPrevious` (pure rule-by-rule diff with score delta), `scheduleReaudit` (daily cron at 08:00 UTC, a 1-minute demo run, off) using the Agent scheduler, exception expiry reminders, and a live side panel (audit history, active exceptions, schedules, codex with custom rules) driven by synced state. Scheduled results are posted to chat with a diff. Verified end to end, including a scheduled audit firing by itself. 235 tests.
+
+---
+
+## 6. Phase 5: Quality, CI and deployment
+
+```text
+start Phase 5
+```
+
+**Done:** _pending_

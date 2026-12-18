@@ -247,6 +247,17 @@ Source: https://developers.cloudflare.com/agents/getting-started/testing-your-ag
 
 - ⚠️ The brief says `@cloudflare/vitest-pool-workers`. The current package is **`@cloudflare/vitest-plugin`** (`cloudflareTest({ wrangler: { configPath } })` in `vitest.config.mts`, types `@cloudflare/vitest-plugin/types`, imports from `cloudflare:test`). Phase 1 runs the pure engine tests on plain Vitest (Node). Phase 5 adds the Workers pool project for agent and workflow integration tests.
 
+### Phase 5 verification of the Workers test setup
+
+Sources: https://developers.cloudflare.com/workers/testing/vitest-integration/ , …/configuration/ , …/test-apis/ , …/mock-outbound-requests/
+
+- Config used: one Vitest config with two `projects`. `unit` runs on Node. `workers` uses `cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, remoteBindings: false })`.
+- ⚠️ `SELF` is replaced by **`exports`** from `cloudflare:workers` (`exports.default.fetch(...)`). `env` also comes from `cloudflare:workers`.
+- Workers AI is a "remote only" binding. With `remoteBindings: false` the tests stay offline. `"remote": true` on the `ai` binding in wrangler.jsonc silences the warning; per the docs, `remote: false` is rejected for AI.
+- Workflows: `introspectWorkflow(env.AUDIT_WORKFLOW)` → `modifyAll(m => m.mockStepResult({ name }, value) / mockStepError / disableRetryDelays())` mocks the steps of instances started by the agent. The step names in `src/shared/audit-steps.ts` are the contract. Our workflow binding is in `workflows[]` (not `exports`), so no `miniflare.workflows` test binding was needed.
+- `runInDurableObject(stub, (instance) => …)` reads agent state and messages and calls `listSchedules()`. `getAgentByName(env.CodexAgent, name)` returns an RPC stub. ⚠️ RPC stubs turn a union return type into an un-narrowable promise type, so the tests cast back to `AuditOutcome`.
+- Global mocks such as MSW only reach the `main` Worker isolate. We mock at the step boundary instead, which also leaves `evaluate-rules` and `persist` (RPC back into the agent) running for real.
+
 ## 13. Local development
 
 - `vite dev` starts a remote proxy session for the `AI` binding. Without `wrangler login`, it **refuses to start** (`CLOUDFLARE_API_TOKEN` required in non-interactive shells).

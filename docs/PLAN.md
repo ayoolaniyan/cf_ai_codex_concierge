@@ -67,7 +67,7 @@ Exceptions: rows of `(repo, ruleId, reason, expiresAt, status, createdAt)`. The 
 - **Repo key:** `owner/repo` lowercased. Every SQL row and `activeRepo` uses it.
 - **Exceptions:** only *approved* exceptions are stored, because a rejected tool call never executes. Pending and rejected requests stay visible in the chat history (the tool part's state).
 - **`ToolHost` interface:** tools depend on an interface, not on the Durable Object, so they're unit-tested with an in-memory fake (`test/agent/fake-host.ts`).
-- **Client bundle:** 828 kB (223 kB gzip), mostly `agents` and `ai` client code. To revisit in Phase 5 (code-split markdown, check for tree-shaking leaks).
+- **Client bundle:** 828 kB (223 kB gzip), mostly `agents` and `ai` client code. Phase 5 decision: left as one chunk (224 kB gzip, a single cached load). Code-splitting is listed as a next step.
 
 ## Phase 3 workflow decisions
 
@@ -86,6 +86,13 @@ Exceptions: rows of `(repo, ruleId, reason, expiresAt, status, createdAt)`. The 
 - **Exception expiry:** the engine and SQL already ignore expired exceptions. In addition, each approved exception schedules `onExceptionExpired` at `expiresAt`, which refreshes the panel and posts a notice to chat. The diff then labels the rule "waiver ended".
 - **Tool budget:** exactly 6 tools (enforced by a test).
 - **Verified end to end:** audit → diff ("only one audit") → custom rule → exception approved → re-audit (46 → 51) → diff (+5, new `changelog-present` failure, `security-policy` newly waived) → daily schedule → 1-minute schedule. **The scheduled audit fired on its own about 80 s later and posted its report plus diff to the chat.** The panel history updated to `[51, 51, 46]` and the one-shot schedule disappeared.
+
+## Phase 5 quality decisions
+
+- **Two test layers.** 238 fast unit tests on Node: rules, engine, GitHub client with mocked fetch, tools, the pipeline with a fake step runner, triage guardrails. 9 integration tests in the real Workers runtime (`test/integration/`): routing, then agent → real AuditWorkflow engine → RPC persist → SQLite → synced state; exception honored on re-audit; LLM failure degrades to `triageStatus: "unavailable"`; GitHub 404 yields a hint and nothing stored; daily schedules replace instead of stacking; a scheduled audit posts report plus diff to chat. Only the network steps are mocked, through Workflow step mocks.
+- **Dogfooding test.** `test/self-audit.test.ts` runs the real engine over the files git would publish and asserts a score of 100. Unpinning one action makes it fail. So the "scores 100 on its own audit" requirement is enforced in CI, not just checked once.
+- **CI** (`.github/workflows/ci.yml`): `permissions: contents: read`, actions pinned to full SHAs with version comments, `persist-credentials: false`, concurrency cancel, then typecheck, test (both projects) and build. Dependabot bumps npm (grouped) and actions weekly.
+- **Typecheck covers everything:** worker, app, unit tests, integration tests (vitest-plugin types) and Node files (configs and self-audit, `@types/node`) are separate `tsc -b` projects.
 
 ## Context-window strategy (Llama 3.3, 24k tokens)
 

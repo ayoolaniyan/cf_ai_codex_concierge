@@ -1,10 +1,18 @@
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
-// Phase 1: the codex engine and GitHub client are pure TS, so they run on plain Node.
-// Workers-runtime integration tests (agent + workflow) are added as a separate project in Phase 5.
 export default defineConfig({
 	test: {
-		include: ["test/**/*.test.ts"],
-		environment: "node",
+		projects: [
+			{
+				// Pure TS: codex engine, GitHub client (mocked fetch), tools, pipeline orchestration.
+				test: { name: "unit", include: ["test/**/*.test.ts"], exclude: ["test/integration/**"], environment: "node" },
+			},
+			{
+				// Real Workers runtime: Durable Object agent + Workflow + SQLite, with GitHub/LLM steps mocked.
+				plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, remoteBindings: false })],
+				test: { name: "workers", include: ["test/integration/**/*.test.ts"] },
+			},
+		],
 	},
 });

@@ -1,0 +1,11 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"composite": true,
+		"tsBuildInfoFile": "../../node_modules/.tmp/tsconfig.integration.tsbuildinfo",
+		"lib": ["es2024"],
+		"types": ["@cloudflare/vitest-plugin/types"]
+	},
+	"include": ["./**/*.ts", "../../worker-configuration.d.ts", "../../src/**/*.ts"],
+	"exclude": ["../../src/client/**"]
+}
