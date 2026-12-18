@@ -11,7 +11,8 @@ export default defineConfig({
 			{
 				// Real Workers runtime: Durable Object agent + Workflow + SQLite, with GitHub/LLM steps mocked.
 				plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, remoteBindings: false })],
-				test: { name: "workers", include: ["test/integration/**/*.test.ts"] },
+				// Cold runs (CI) pre-bundle deps on the first Durable Object request, which can exceed 5 s.
+				test: { name: "workers", include: ["test/integration/**/*.test.ts"], testTimeout: 30_000, hookTimeout: 30_000 },
 			},
 		],
 	},
