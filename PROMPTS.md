@@ -247,3 +247,13 @@ start Phase 5 but do not deploy the app to my Cloudflare yet. I already started 
 ```
 
 **Done:** Added the `origin` remote (SSH) and pushed `main` and `feat/assignment`. Checked the CI run on GitHub. No deploy.
+
+---
+
+## 9. Phase 6: README
+
+```text
+start Phase 6
+```
+
+**Done:** Wrote the full README: pitch, live demo URL, a 7-step demo script, a Mermaid architecture diagram with the audit flow, a requirement → files table, the codex and score formula, run/check/deploy steps, design decisions, testing, layout, limitations and next steps, and links to PROMPTS.md and the session transcript. Brought the docs/PLAN.md architecture sketch up to date.

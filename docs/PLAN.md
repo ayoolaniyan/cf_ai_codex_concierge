@@ -9,11 +9,11 @@ Browser (React 19 + Vite, useAgent + useAgentChat)
 Worker entry  src/server.ts   (routeAgentRequest, static assets via Vite plugin, SPA fallback)
    ▼
 CodexAgent  src/agent/codex-agent.ts   (AIChatAgent<Env, CodexState> → SQLite Durable Object)
-   ├── state (synced): { customRules, activeRepo, lastAudit: { status, steps[], score } }
+   ├── state (synced): { customRules, activeRepo, lastAudit, codex, exceptions, history, schedules }
    ├── SQL: audits, findings, exceptions                 src/agent/db.ts
    ├── tools (6): startAudit, getLatestReport, diffWithPrevious,
    │              requestException (needsApproval), addCustomRule, scheduleReaudit
-   ├── scheduler: runScheduledAudit (cron daily / 60 s delay for the demo)
+   ├── scheduler: runScheduledAudit (cron daily / 60 s delay for the demo), onExceptionExpired
    └── runWorkflow("AUDIT_WORKFLOW") ──▶ AuditWorkflow  src/workflows/audit.ts
           step.do fetch-repo-meta   GitHub REST, retries 3×, 30 s timeout
           step.do fetch-tree        git/trees/<sha>?recursive=1
@@ -22,7 +22,7 @@ CodexAgent  src/agent/codex-agent.ts   (AIChatAgent<Env, CodexState> → SQLite 
           step.do llm-triage        Llama 3.3 → JSON {summary, topFixes[]}, fails soft
           step.do persist           this.agent.saveAuditReport(...) RPC → reportComplete
      onWorkflowProgress → setState(lastAudit.steps) → UI step list with ticks
-     onWorkflowComplete → saveMessages(summary) so the result shows up in chat history
+     onWorkflowComplete → hands the report to the waiting chat turn, or (scheduled runs) persistMessages(report + diff)
 ```
 
 Pure modules with no Cloudflare imports, unit-tested in Node:
