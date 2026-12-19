@@ -94,6 +94,8 @@ Exceptions: rows of `(repo, ruleId, reason, expiresAt, status, createdAt)`. The 
 - **CI** (`.github/workflows/ci.yml`): `permissions: contents: read`, actions pinned to full SHAs with version comments, `persist-credentials: false`, concurrency cancel, then typecheck, test (both projects) and build. Dependabot bumps npm (grouped) and actions weekly.
 - **Typecheck covers everything:** worker, app, unit tests, integration tests (vitest-plugin types) and Node files (configs and self-audit, `@types/node`) are separate `tsc -b` projects.
 
+- **Deployed:** https://cf-ai-codex-concierge.omobolaolaniyan.workers.dev, with all 4 bindings live (agent DO with SQLite, workflow, Workers AI, `MODEL_ID`). The full demo script passed against production. The first 1-minute scheduled audit fired and posted to chat, but GitHub answered with a rate-limit error. Unauthenticated GitHub API calls allow 60/hour per IP, and Worker egress IPs are shared, so production needs `wrangler secret put GITHUB_TOKEN`: a fine-grained token with no extra permissions, public repositories read-only, which raises the limit to 5,000/hour. Each audit uses 3 API calls; file contents come from raw.githubusercontent.com.
+
 ## Context-window strategy (Llama 3.3, 24k tokens)
 
 - Raw files never go to the LLM. Triage input is `Finding[]` JSON plus at most 2 KB of excerpts per finding, truncated in code.

@@ -250,6 +250,16 @@ start Phase 5 but do not deploy the app to my Cloudflare yet. I already started 
 
 ---
 
+## 8. Phase 5 (continued): Deploy
+
+```text
+complete Phase 5
+```
+
+**Done:** Deployed to https://cf-ai-codex-concierge.omobolaolaniyan.workers.dev. Ran the full demo script against production: audit with live steps (46), CODEOWNERS fix, exception approved, custom rule, re-audit (53), diff (+7), daily schedule, 404 handled. A 1-minute scheduled audit fired and posted to chat but hit GitHub's unauthenticated rate limit (shared Worker egress IPs), so a `GITHUB_TOKEN` secret is recommended in production. Test schedules cancelled.
+
+---
+
 ## 9. Phase 6: README
 
 ```text
