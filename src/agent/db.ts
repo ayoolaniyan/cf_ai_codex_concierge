@@ -77,6 +77,19 @@ export class CodexDb {
 			expires_at TEXT NOT NULL
 		)`;
 		this.sql`CREATE INDEX IF NOT EXISTS exceptions_repo ON exceptions (repo, expires_at)`;
+		// Start times (epoch ms) of recent audits, for the per-session hourly rate limit.
+		this.sql`CREATE TABLE IF NOT EXISTS audit_starts (started_at INTEGER NOT NULL)`;
+	}
+
+	/** Records an audit start and drops entries older than `keepSince` (epoch ms). */
+	recordAuditStart(at: number, keepSince: number): void {
+		this.sql`DELETE FROM audit_starts WHERE started_at < ${keepSince}`;
+		this.sql`INSERT INTO audit_starts (started_at) VALUES (${at})`;
+	}
+
+	/** Audit start times (epoch ms) at or after `since`. */
+	auditStartsSince(since: number): number[] {
+		return this.sql<{ started_at: number }>`SELECT started_at FROM audit_starts WHERE started_at >= ${since}`.map((r) => r.started_at);
 	}
 
 	/** Idempotent: a retried persist step re-sending the same report is a no-op. */

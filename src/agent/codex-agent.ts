@@ -20,6 +20,7 @@ import { decodeAuditError } from "../workflows/errors";
 import type { AuditParams } from "../workflows/pipeline";
 import { CodexDb } from "./db";
 import { detectAuditIntent, lastUserText, stepPolicy } from "./intent";
+import { AUDIT_WINDOW_MS, auditRateLimitError, isScheduleExpired, SCHEDULE_TTL_MS, scheduleLimitError } from "./limits";
 import { systemPrompt } from "./prompts";
 import { diffMarkdown, reportMarkdown } from "./report-view";
 import { type AuditOutcome, createTools, type ScheduleRequest, type ToolHost } from "./tools";
@@ -37,6 +38,12 @@ const DAILY_CRON = "0 8 * * *";
 const DEMO_DELAY_SECONDS = 60;
 
 interface ScheduledAuditPayload {
+	repo: string;
+	/** ISO time after which a daily re-audit stops (absent on one-shots and on pre-limit schedules). */
+	expiresAt?: string;
+}
+interface ScheduleExpiryPayload {
+	scheduleId: string;
 	repo: string;
 }
 interface ExceptionExpiryPayload {
@@ -163,16 +170,21 @@ export class CodexAgent extends AIChatAgent<Env, CodexState> implements ToolHost
 		cadence: ScheduleRequest,
 	): Promise<{ ok: true; schedules: ScheduleSummary[]; cancelled: number } | { ok: false; error: string }> {
 		if (!parseRepoRef(repo)) return { ok: false, error: `"${repo}" is not a valid repository.` };
-		let cancelled = 0;
-		if (cadence === "off" || cadence === "daily") {
-			// Replace (not stack) recurring schedules; "off" also cancels pending one-shots.
-			for (const s of await this.listSchedules()) {
-				const payload = s.payload as Partial<ScheduledAuditPayload> | undefined;
-				if (s.callback !== "runScheduledAudit" || payload?.repo !== repo) continue;
-				if (cadence === "off" || s.type === "cron") cancelled += (await this.cancelSchedule(s.id)) ? 1 : 0;
-			}
+		const active = await this.auditSchedules();
+		// Replace (not stack) recurring schedules; "off" also cancels pending one-shots.
+		const toCancel = active.filter((s) => s.payload.repo === repo && (cadence === "off" || (cadence === "daily" && s.type === "cron")));
+		if (cadence !== "off") {
+			const limited = scheduleLimitError(active.length, toCancel.length);
+			if (limited) return { ok: false, error: limited };
 		}
-		if (cadence === "daily") await this.schedule<ScheduledAuditPayload>(DAILY_CRON, "runScheduledAudit", { repo });
+		let cancelled = 0;
+		for (const s of toCancel) cancelled += (await this.cancelAuditSchedule(s.id)) ? 1 : 0;
+		if (cadence === "daily") {
+			// Daily re-audits auto-expire: a one-shot at expiresAt cancels the cron schedule.
+			const expiresAt = new Date(Date.now() + SCHEDULE_TTL_MS).toISOString();
+			const daily = await this.schedule<ScheduledAuditPayload>(DAILY_CRON, "runScheduledAudit", { repo, expiresAt });
+			await this.schedule<ScheduleExpiryPayload>(new Date(expiresAt), "onScheduleExpired", { scheduleId: daily.id, repo });
+		}
 		if (cadence === "once") await this.schedule<ScheduledAuditPayload>(DEMO_DELAY_SECONDS, "runScheduledAudit", { repo });
 		await this.refreshPanel();
 		return { ok: true, cancelled, schedules: this.state.schedules.filter((s) => s.repo === repo) };
@@ -184,9 +196,18 @@ export class CodexAgent extends AIChatAgent<Env, CodexState> implements ToolHost
 	async runScheduledAudit(payload: ScheduledAuditPayload): Promise<void> {
 		const ref = parseRepoRef(payload.repo);
 		if (!ref) return;
+		// Backstop for the expiry one-shot: an expired daily schedule never runs again.
+		if (isScheduleExpired(payload.expiresAt, Date.now())) {
+			const expired = (await this.auditSchedules()).filter((s) => s.payload.repo === payload.repo && s.payload.expiresAt === payload.expiresAt);
+			return this.expireSchedules(payload.repo, expired.map((s) => s.id));
+		}
 		const started = await this.startAuditRun(ref);
 		if (!started.ok) await this.postAssistantMessage(`**Scheduled audit of \`${payload.repo}\` skipped:** ${started.error}`);
 		await this.refreshPanel();
+	}
+
+	async onScheduleExpired(payload: ScheduleExpiryPayload): Promise<void> {
+		await this.expireSchedules(payload.repo, [payload.scheduleId]);
 	}
 
 	async onExceptionExpired(payload: ExceptionExpiryPayload): Promise<void> {
@@ -263,6 +284,9 @@ export class CodexAgent extends AIChatAgent<Env, CodexState> implements ToolHost
 		}
 
 		const now = new Date();
+		const limited = auditRateLimitError(this.db.auditStartsSince(now.getTime() - AUDIT_WINDOW_MS), now.getTime());
+		if (limited) return { ok: false, error: limited };
+
 		const params: AuditParams = {
 			owner: ref.owner,
 			repo: ref.repo,
@@ -274,6 +298,7 @@ export class CodexAgent extends AIChatAgent<Env, CodexState> implements ToolHost
 
 		try {
 			const instanceId = await this.runWorkflow(WORKFLOW, params, { metadata: { repo, auditId: params.auditId } });
+			this.db.recordAuditStart(now.getTime(), now.getTime() - AUDIT_WINDOW_MS);
 			this.setLastAudit({ status: "running", repo, auditId: params.auditId, instanceId, startedAt: now.toISOString(), steps: initialSteps() });
 			return { ok: true, instanceId, repo };
 		} catch (err) {
@@ -283,6 +308,34 @@ export class CodexAgent extends AIChatAgent<Env, CodexState> implements ToolHost
 		}
 	}
 
+	/** The scheduled re-audits (not exception or expiry reminders) this session holds. */
+	private async auditSchedules() {
+		const result = [];
+		for (const s of await this.listSchedules()) {
+			const payload = s.payload as Partial<ScheduledAuditPayload> | undefined;
+			if (s.callback === "runScheduledAudit" && typeof payload?.repo === "string") result.push({ ...s, payload: payload as ScheduledAuditPayload });
+		}
+		return result;
+	}
+
+	/** Cancels a re-audit schedule together with its pending expiry one-shot. */
+	private async cancelAuditSchedule(id: string): Promise<boolean> {
+		for (const s of await this.listSchedules()) {
+			if (s.callback === "onScheduleExpired" && (s.payload as Partial<ScheduleExpiryPayload> | undefined)?.scheduleId === id) await this.cancelSchedule(s.id);
+		}
+		return this.cancelSchedule(id);
+	}
+
+	/** Cancels expired daily schedules and says so in chat (once: a second call finds nothing to cancel). */
+	private async expireSchedules(repo: string, ids: string[]): Promise<void> {
+		let cancelled = 0;
+		for (const id of ids) cancelled += (await this.cancelAuditSchedule(id)) ? 1 : 0;
+		await this.refreshPanel();
+		if (cancelled === 0) return;
+		const days = SCHEDULE_TTL_MS / 86_400_000;
+		await this.postAssistantMessage(`**Daily re-audit of \`${repo}\` expired** after ${days} days. Ask me to schedule it again if you still need it.`);
+	}
+
 	private codexSummary(): CodexState["codex"] {
 		return this.rules().map((r) => ({ id: r.id, severity: r.severity, description: r.description, builtIn: BUILT_IN_RULE_IDS.has(r.id) }));
 	}
@@ -290,18 +343,14 @@ export class CodexAgent extends AIChatAgent<Env, CodexState> implements ToolHost
 	/** Recomputes side-panel data (codex, active exceptions, history, schedules) into synced state. */
 	private async refreshPanel(): Promise<void> {
 		const repo = this.state.activeRepo;
-		const schedules: ScheduleSummary[] = [];
-		for (const s of await this.listSchedules()) {
-			const payload = s.payload as Partial<ScheduledAuditPayload> | undefined;
-			if (s.callback !== "runScheduledAudit" || typeof payload?.repo !== "string") continue;
-			schedules.push({
-				id: s.id,
-				repo: payload.repo,
-				cadence: s.type === "cron" || s.type === "interval" ? "daily" : "once",
-				nextRunAt: new Date(s.time * 1000).toISOString(),
-				...(s.type === "cron" ? { cron: s.cron } : {}),
-			});
-		}
+		const schedules: ScheduleSummary[] = (await this.auditSchedules()).map((s) => ({
+			id: s.id,
+			repo: s.payload.repo,
+			cadence: s.type === "cron" || s.type === "interval" ? "daily" : "once",
+			nextRunAt: new Date(s.time * 1000).toISOString(),
+			...(s.type === "cron" ? { cron: s.cron } : {}),
+			...(s.payload.expiresAt ? { expiresAt: s.payload.expiresAt } : {}),
+		}));
 		this.setState({
 			...INITIAL_STATE, // fills fields missing from state persisted by older versions
 			...this.state,

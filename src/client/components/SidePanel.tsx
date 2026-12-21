@@ -1,8 +1,9 @@
+import { useEffect, useState } from "react";
 import type { CodexState } from "../../shared/types";
 
 const DAY_MS = 86_400_000;
 
-function relative(iso: string, now = Date.now()): string {
+function relative(iso: string, now: number): string {
 	const diff = Date.parse(iso) - now;
 	const abs = Math.abs(diff);
 	const unit = abs >= DAY_MS ? [DAY_MS, "d"] : abs >= 3_600_000 ? [3_600_000, "h"] : [60_000, "m"];
@@ -25,10 +26,21 @@ function Section({ title, count, children }: { title: string; count?: number; ch
 }
 
 /** Codex, active exceptions, audit history and schedules: all from synced agent state. */
+/** Current time, refreshed every `intervalMs`, so relative times and expiries stay current without impure renders. */
+function useNow(intervalMs: number): number {
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		const id = setInterval(() => setNow(Date.now()), intervalMs);
+		return () => clearInterval(id);
+	}, [intervalMs]);
+	return now;
+}
+
 export function SidePanel({ state }: { state: CodexState }) {
 	// Older persisted state may predate these fields until the agent refreshes it.
+	const now = useNow(60_000);
 	const codex = state.codex ?? [];
-	const exceptions = (state.exceptions ?? []).filter((e) => Date.parse(e.expiresAt) > Date.now());
+	const exceptions = (state.exceptions ?? []).filter((e) => Date.parse(e.expiresAt) > now);
 	const history = state.history ?? [];
 	const schedules = state.schedules ?? [];
 
@@ -48,7 +60,7 @@ export function SidePanel({ state }: { state: CodexState }) {
 									<span className="history-score">{h.score}</span>
 									{delta !== null && delta !== 0 && <span className={delta > 0 ? "delta-up" : "delta-down"}>{delta > 0 ? `+${delta}` : delta}</span>}
 									<span className="muted">
-										{relative(h.createdAt)} · {h.failed} failed{h.waived ? ` · ${h.waived} waived` : ""}
+										{relative(h.createdAt, now)} · {h.failed} failed{h.waived ? ` · ${h.waived} waived` : ""}
 										{h.triageStatus === "unavailable" ? " · no triage" : ""}
 									</span>
 								</li>
@@ -65,7 +77,7 @@ export function SidePanel({ state }: { state: CodexState }) {
 					<ul className="plain">
 						{exceptions.map((e) => (
 							<li key={e.id}>
-								<code>{e.ruleId}</code> <span className="muted">expires {relative(e.expiresAt)}</span>
+								<code>{e.ruleId}</code> <span className="muted">expires {relative(e.expiresAt, now)}</span>
 								<div className="reason">{e.reason}</div>
 							</li>
 						))}
@@ -80,7 +92,7 @@ export function SidePanel({ state }: { state: CodexState }) {
 					<ul className="plain">
 						{schedules.map((s) => (
 							<li key={s.id}>
-								<code>{s.repo}</code> <span className="muted">{s.cadence === "daily" ? "daily 08:00 UTC" : "once"} · next {relative(s.nextRunAt)}</span>
+								<code>{s.repo}</code> <span className="muted">{s.cadence === "daily" ? "daily 08:00 UTC" : "once"} · next {relative(s.nextRunAt, now)}{s.expiresAt ? ` · ends ${relative(s.expiresAt, now)}` : ""}</span>
 							</li>
 						))}
 					</ul>

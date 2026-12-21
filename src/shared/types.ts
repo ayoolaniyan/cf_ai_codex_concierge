@@ -55,6 +55,8 @@ export interface ScheduleSummary {
 	/** ISO time of the next run. */
 	nextRunAt: string;
 	cron?: string;
+	/** ISO time a daily schedule cancels itself. */
+	expiresAt?: string;
 }
 
 /** State synced to every connected client via setState(). Server-authoritative. */

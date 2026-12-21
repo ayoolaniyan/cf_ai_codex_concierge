@@ -179,3 +179,77 @@ describe("scheduler", () => {
 		expect(text).toContain("score 77 → 77 (0)");
 	});
 });
+
+describe("abuse limits", () => {
+	const auditSchedules = (stub: DurableObjectStub<CodexAgent>) =>
+		runInDurableObject(stub, async (a: CodexAgent) => (await a.listSchedules()).filter((s) => s.callback === "runScheduledAudit"));
+	const lastMessage = (stub: DurableObjectStub<CodexAgent>) =>
+		runInDurableObject(stub, (a: CodexAgent) => a.messages.at(-1)?.parts.map((p) => (p.type === "text" ? p.text : "")).join("") ?? "");
+
+	it("caps active schedules at 2 per session, but re-scheduling a repo replaces instead of counting", async () => {
+		const stub = await agent("it-schedule-cap");
+		expect(await stub.scheduleReaudit("acme/one", "daily")).toMatchObject({ ok: true });
+		expect(await stub.scheduleReaudit("acme/two", "once")).toMatchObject({ ok: true });
+
+		const third = await stub.scheduleReaudit("acme/three", "daily");
+		expect(third).toEqual({ ok: false, error: expect.stringContaining("at most 2 scheduled re-audits per session") });
+		expect(await stub.scheduleReaudit("acme/three", "once")).toMatchObject({ ok: false });
+		expect(await auditSchedules(stub)).toHaveLength(2);
+
+		// Replacing acme/one's daily schedule is allowed at the cap.
+		expect(await stub.scheduleReaudit("acme/one", "daily")).toMatchObject({ ok: true, cancelled: 1 });
+		// Cancelling frees a slot.
+		await stub.scheduleReaudit("acme/two", "off");
+		expect(await stub.scheduleReaudit("acme/three", "daily")).toMatchObject({ ok: true });
+		expect((await stateOf(stub)).schedules.map((s) => s.repo).sort()).toEqual(["acme/one", "acme/three"]);
+	});
+
+	it("daily schedules carry a 7-day expiry, and the expiry one-shot cancels them and tells the chat", async () => {
+		const stub = await agent("it-schedule-expiry");
+		const before = Date.now();
+		await stub.scheduleReaudit("acme/demo", "daily");
+
+		const [summary] = (await stateOf(stub)).schedules;
+		const ttl = Date.parse(summary?.expiresAt ?? "") - before;
+		expect(ttl).toBeGreaterThanOrEqual(7 * 86_400_000 - 5_000);
+		expect(ttl).toBeLessThanOrEqual(7 * 86_400_000 + 5_000);
+
+		const expiry = await runInDurableObject(stub, async (a: CodexAgent) => (await a.listSchedules()).find((s) => s.callback === "onScheduleExpired"));
+		expect(expiry?.payload).toMatchObject({ repo: "acme/demo", scheduleId: summary?.id });
+
+		await stub.onScheduleExpired(expiry?.payload as { scheduleId: string; repo: string });
+		expect(await auditSchedules(stub)).toEqual([]);
+		expect((await stateOf(stub)).schedules).toEqual([]);
+		expect(await lastMessage(stub)).toContain("Daily re-audit of `acme/demo` expired");
+	});
+
+	it("an expired daily schedule that still fires cancels itself instead of auditing", async () => {
+		const stub = await agent("it-schedule-backstop");
+		const expiresAt = new Date(Date.now() - 1_000).toISOString();
+		await runInDurableObject(stub, (a: CodexAgent) => a.schedule("0 8 * * *", "runScheduledAudit", { repo: "acme/demo", expiresAt }));
+
+		await stub.runScheduledAudit({ repo: "acme/demo", expiresAt });
+		expect(await auditSchedules(stub)).toEqual([]);
+		expect((await stateOf(stub)).lastAudit.status).toBe("idle");
+		expect(await lastMessage(stub)).toContain("expired");
+	});
+
+	it("allows 10 audits per hour per session, then refuses with a clear message", async () => {
+		const stub = await agent("it-rate-limit");
+		// Nine audits in the last hour, plus one outside the window that must not count.
+		await runInDurableObject(stub, (a: CodexAgent) => {
+			const now = Date.now();
+			for (let i = 0; i < 9; i++) a.sql`INSERT INTO audit_starts (started_at) VALUES (${now - (i + 1) * 60_000})`;
+			a.sql`INSERT INTO audit_starts (started_at) VALUES (${now - 2 * 3_600_000})`;
+		});
+
+		const tenth = await withMockedWorkflow(() => runAudit(stub, "demo"));
+		expect(tenth.ok).toBe(true);
+
+		const eleventh = await runAudit(stub, "demo");
+		expect(eleventh).toEqual({ ok: false, error: expect.stringMatching(/^Audit limit reached: at most 10 audits per hour in this session\. Try again in \d+ minutes?\.$/) });
+		// The refused audit started nothing and left the last result in place.
+		expect((await stateOf(stub)).lastAudit).toMatchObject({ status: "complete", score: 77 });
+		expect(await stub.recentAudits("acme/demo", 5)).toHaveLength(1);
+	});
+});

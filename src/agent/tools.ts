@@ -141,7 +141,7 @@ export function createTools(host: ToolHost) {
 		}),
 
 		scheduleReaudit: tool({
-			description: "Schedule re-audits of the active repo: 'daily' (08:00 UTC), 'once' (in 1 minute, for demos) or 'off' (cancel).",
+			description: "Schedule re-audits of the active repo: 'daily' (08:00 UTC, expires after 7 days), 'once' (in 1 minute) or 'off' (cancel). Max 2 per session.",
 			inputSchema: z.object({
 				cadence: z.string().describe("daily, once, or off"),
 				repo: z.string().optional().describe("owner/repo; omit for the active repo"),
