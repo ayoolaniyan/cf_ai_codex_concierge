@@ -133,7 +133,8 @@ cp .dev.vars.example .dev.vars    # then set GITHUB_TOKEN=… (fine-grained, pub
 
 ```sh
 npm run typecheck   # tsc -b across worker, client, unit tests, integration tests and Node configs
-npm test            # 245 tests: unit (Node) + integration (workerd)
+npm run lint        # oxlint, warnings fail
+npm test            # 258 tests: unit (Node) + integration (workerd)
 npm run build
 ```
 
@@ -166,8 +167,8 @@ The deploy creates the `CodexAgent` Durable Object (SQLite) and the `codex-audit
 
 ## Testing
 
-- **Unit (Node, 236 tests):** every rule with passing and failing fixtures; the engine, exceptions and custom rules; the GitHub client and snapshot budgets with mocked `fetch`; tool input handling and normalization; the audit pipeline under a fake step runner with retry semantics (404, rate limit, empty repo, transient 5xx); triage guardrails; the diff.
-- **Integration (workerd, 9 tests):** routing, then the real agent → real Workflow engine → RPC persist → SQLite → synced state, with only network steps mocked via `introspectWorkflow`. Covers exceptions honored on re-audit, LLM failure degrading gracefully, GitHub 404, schedules that replace instead of stacking, and a scheduled audit posting to chat.
+- **Unit (Node, 245 tests):** every rule with passing and failing fixtures; the engine, exceptions and custom rules; the GitHub client and snapshot budgets with mocked `fetch`; tool input handling and normalization; the audit pipeline under a fake step runner with retry semantics (404, rate limit, empty repo, transient 5xx); triage guardrails; the diff; the abuse limits.
+- **Integration (workerd, 13 tests):** routing, then the real agent → real Workflow engine → RPC persist → SQLite → synced state, with only network steps mocked via `introspectWorkflow`. Covers exceptions honored on re-audit, LLM failure degrading gracefully, GitHub 404, schedules that replace instead of stacking, a scheduled audit posting to chat, and the abuse limits (schedule cap, 7-day expiry, hourly audit limit).
 - **CI:** read-only permissions, actions pinned to commit SHAs, then typecheck, both test projects and build. Dependabot keeps npm packages and actions current.
 
 ## Project layout
@@ -177,7 +178,7 @@ src/
   server.ts            Worker entry: routeAgentRequest, exports CodexAgent + AuditWorkflow
   codex/               Pure engine: types, 10 rules, engine, score, custom rules, diff
   github/              GitHub client, repo-ref parsing, typed errors, snapshot builder with byte budgets
-  agent/               CodexAgent, SQLite layer, tools, system prompt, intent and step policy, report views
+  agent/               CodexAgent, SQLite layer, tools, system prompt, intent and step policy, report views, abuse limits
   workflows/           AuditWorkflow, pipeline steps and retry configs, LLM triage, error encoding
   shared/              Types shared by the Worker and the UI (state, audit steps)
   client/              React UI: chat, tool cards with approvals, live progress, side panel
@@ -194,6 +195,7 @@ docs/                  API_NOTES.md (verified APIs and differences) · PLAN.md (
 - **Size budgets.** Huge repos are capped (about 700 KB of paths, 64 KB per file, 700 KB of file content in total), and the report flags when a tree was truncated.
 - **File-existence custom rules only.** Custom rules can require a file at one of several paths; content checks need code.
 - **One audit at a time per session.** A second request while one is running is refused rather than queued.
+- **Abuse limits per session.** At most 10 audits per rolling hour (the refusal says when to retry), at most 2 scheduled re-audits, and daily re-audits cancel themselves after 7 days. The constants are in `src/agent/limits.ts`. A new session id starts fresh limits, so these curb runaway use rather than determined abuse.
 - **LLM quirks.** Llama 3.3 sometimes paraphrases loosely. Findings and scores are deterministic and always cited by rule id, but the prose can vary.
 - **No authentication.** Each browser session gets its own agent instance (a random session id), but there are no user accounts or shared team workspaces.
 - **Bundle size.** The client is a single 224 KB (gzip) chunk.

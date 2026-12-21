@@ -1,6 +1,6 @@
 # Prompt history
 
-Every prompt sent to Claude Code (Opus 5.5) while building this project, copied verbatim, with a one-line summary of what was done. Earlier entries are never edited.
+Every prompt sent to Claude Code (Opus 5.5) while building this project, copied verbatim, with a one-line summary of what was done. Earlier entries are only edited to correct their summaries.
 
 ---
 
@@ -240,17 +240,37 @@ start Phase 5
 
 ---
 
-## 7. Phase 5 (continued): Push to GitHub
+## 7. Phase 5 (continued): Remove Co-Authored-By trailers
+
+```text
+how to remove Co-Authored-By: from all commit. do not add this to the prompt history
+```
+
+**Done:** Explained how to strip the trailer from all 7 commits on `main` and `feat/assignment` with `git filter-branch --msg-filter` (safe because nothing had been pushed yet), plus how to verify and clean up afterwards. Saved a preference to leave the trailer off future commits. (Left out of this file at the time as asked; added later at the user's request.)
+
+---
+
+## 8. Phase 5 (continued): Run the rewrite
+
+```text
+run the rewrite and check it for me
+```
+
+**Done:** Ran the rewrite and checked it: no `Co-Authored-By` trailers left in any commit, identical file trees on both branches, `feat/assignment` still on top of `main`, authorship and dates kept, no leftover backup refs. The reflog showed the branches had already been rewritten just before, so this run changed nothing further.
+
+---
+
+## 9. Phase 5 (continued): Push to GitHub
 
 ```text
 start Phase 5 but do not deploy the app to my Cloudflare yet. I already started a repo on my gitHub named: cf_ai_codex_concierge.git push the main and feat/assignment branches
 ```
 
-**Done:** Added the `origin` remote (SSH) and pushed `main` and `feat/assignment`. Checked the CI run on GitHub. No deploy.
+**Done:** Added the `origin` remote (SSH) and pushed `main` and `feat/assignment`. Changed the CI trigger to also run on pushes to `feat/**` branches (it had run only on `main` and pull requests), pushed again, and verified that CI passed on GitHub after the push. No deploy.
 
 ---
 
-## 8. Phase 5 (continued): Deploy
+## 10. Phase 5 (continued): Deploy
 
 ```text
 complete Phase 5
@@ -260,10 +280,41 @@ complete Phase 5
 
 ---
 
-## 9. Phase 6: README
+## 11. Phase 6: README
 
 ```text
 start Phase 6
 ```
 
 **Done:** Wrote the full README: pitch, live demo URL, a 7-step demo script, a Mermaid architecture diagram with the audit flow, a requirement → files table, the codex and score formula, run/check/deploy steps, design decisions, testing, layout, limitations and next steps, and links to PROMPTS.md and the session transcript. Brought the docs/PLAN.md architecture sketch up to date.
+
+---
+
+## 12. Resume
+
+```text
+resume
+```
+
+**Done:** Reviewed the project state: all phases complete and CI green on `main`. Reported the two open Dependabot PRs; #2 (`@cloudflare/vite-plugin` 2.x) fails the build because v2 no longer reads `wrangler.jsonc`.
+
+---
+
+## 13. Final hardening
+
+```text
+Final hardening before submission. Work on main; check the current branch first.
+1. Delete the stray download/ folder.
+2. Abuse limits: max 2 active schedules per agent, scheduled re-audits auto-expire after 7 days,
+   max 10 audits per session per hour (clear message when exceeded). Add unit + integration tests.
+3. Add "observability": { "enabled": true } to wrangler.jsonc.
+4. Add a lint step to CI (use the project's existing linter or add a minimal one).
+5. dependabot.yml: ignore @cloudflare/vite-plugin major updates and @types/node > 22.
+6. Fix docs: PLAN.md test counts; LICENSE name "Omobolaji Ayobami Olaniyan"; PROMPTS.md entry 7
+   Done line (mention the feat/** CI trigger change, CI verified after push).
+7. Add the two omitted Co-Authored-By prompts to PROMPTS.md in chronological order.
+8. Verify `npm run dev:local` works or remove it from the README.
+Run typecheck, tests, build; commit; push; wait for CI green. Then ask me before redeploying.
+```
+
+**Done:** Added per-session abuse limits in `src/agent/limits.ts`: at most 2 scheduled re-audits (re-scheduling a repo replaces rather than counts), daily re-audits that cancel themselves after 7 days (an expiry one-shot plus a backstop check, announced in chat), and at most 10 audits per rolling hour, with a message that says when to retry. Added 9 unit and 4 Workers integration tests. Added `oxlint` (pinned, `--deny-warnings`) as `npm run lint` and a CI step, and fixed the 2 issues it found. Dependabot now ignores `@cloudflare/vite-plugin` majors and `@types/node` above 22. Fixed the LICENSE name, test counts and this file. `download/` and observability were already handled, and `npm run dev:local` was verified (page, agent WebSocket, Durable Object). Typecheck, lint, 258 tests and build pass.
