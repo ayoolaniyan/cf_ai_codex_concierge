@@ -1,0 +1,9 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"plugins": ["typescript", "react", "import", "vitest"],
+	"categories": { "correctness": "error" },
+	"rules": {
+		"no-unused-expressions": ["error", { "allowTaggedTemplates": true }]
+	},
+	"ignorePatterns": ["dist", "worker-configuration.d.ts"]
+}

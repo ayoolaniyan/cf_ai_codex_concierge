@@ -18,9 +18,7 @@ describe("validateCustomRule", () => {
 		[{ ...base, anyOf: ["/abs/path"] }, "invalid path"],
 		[{ ...base, severity: "urgent" as CustomRule["severity"] }, "severity"],
 	])("rejects %j", (input, error) => {
-		const v = validateCustomRule(input);
-		expect(v.ok).toBe(false);
-		if (!v.ok) expect(v.error).toContain(error);
+		expect(validateCustomRule(input)).toMatchObject({ ok: false, error: expect.stringContaining(error) });
 	});
 	it("rejects duplicates of existing custom rules", () => {
 		expect(validateCustomRule(base, [base]).ok).toBe(false);
