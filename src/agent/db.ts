@@ -42,6 +42,8 @@ function parse<T>(json: string | null): T | undefined {
 
 /** Typed access to the agent's SQLite tables. Every query uses bound parameters. */
 export class CodexDb {
+	// False positive since oxlint 1.98: `sql` is only called as a tagged template (this.sql`...`), which the rule does not count as a use.
+	// oxlint-disable-next-line no-unused-private-class-members
 	constructor(private readonly sql: Sql) {}
 
 	migrate(): void {
