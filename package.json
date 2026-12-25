@@ -14,8 +14,8 @@
 		"cf-typegen": "wrangler types"
 	},
 	"dependencies": {
-		"@ai-sdk/provider": "^4.0.40",
-		"@ai-sdk/react": "^4.0.201",
+		"@ai-sdk/provider": "^4.0.43",
+		"@ai-sdk/react": "^4.0.213",
 		"@cloudflare/ai-chat": "^0.12.7",
 		"agents": "^0.36.3",
 		"ai": "^7.1.5",
